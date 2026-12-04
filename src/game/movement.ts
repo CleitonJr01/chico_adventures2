@@ -1,0 +1,26 @@
+export const movement = {
+  run: {
+    speeds: [8.5, 11.5, 14.5],
+    thresholds: [0.68, 1.9],
+    acceleration: 72,
+    braking: 70,
+    air: 35,
+    airBraking: 3.5,
+  },
+  jump: { first: 15, second: 13, buffer: 0.16, coyote: 0.115, cut: 0.47, fallGravity: 1.27 },
+  dash: {
+    speed: 38,
+    duration: 0.19,
+    homingDuration: 0.25,
+    charges: 2,
+    cooldown: 0.34,
+    rechargeTime: 0.8,
+    buffer: 0.15,
+    jumpSpeed: 21,
+  },
+  slide: { duration: 0.64, minimumSpeed: 8, entrySpeed: 14, braking: 13, steer: 4.2 },
+  roll: { duration: 0.37, buffer: 0.2, minimumFall: 11, speed: 14 },
+  wall: { duration: 1.12, jumpUp: 15, jumpAway: 11, jumpForward: 7, cooldown: 0.27 },
+  vault: { maxHeight: 1.42, duration: 0.24, exitSpeed: 10 },
+  mantle: { duration: 0.31, exitSpeed: 8 },
+} as const;

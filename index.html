@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Chico Adventures 2 · Distrito do Sinal</title>
+    <link rel="icon" type="image/png" href="/src/assets/sinal.png" />
+  </head>
+  <body>
+    <div id="game-hud" hidden>
+      <div class="objective">
+        <div class="objective-type">
+          <span class="signal-dot"></span><span id="mission-name">ROTA DO SINAL</span
+          ><span id="route-progress" hidden></span><time id="run-time">00:00.0</time>
+        </div>
+        <strong id="objective"></strong>
+        <span id="threats" hidden></span>
+      </div>
+      <div class="style-meter">
+        <span class="small-label">ESTILO</span>
+        <strong id="rank">D</strong>
+        <div class="style-track"><div id="style-fill"></div></div>
+        <span id="score">000000</span>
+      </div>
+      <div id="boss" hidden>
+        <div><strong id="boss-name"></strong><span id="boss-phase"></span></div>
+        <div class="boss-track"><div id="boss-fill"></div></div>
+      </div>
+      <div id="waypoint" hidden><span></span><strong></strong></div>
+      <div id="msg" role="status"></div>
+      <div class="vitals">
+        <div class="vital-label"><span>CHICO</span><strong id="health-number">100</strong></div>
+        <div
+          class="health-track"
+          role="meter"
+          aria-label="Vida do Chico"
+          aria-valuemin="0"
+          aria-valuemax="100"
+        >
+          <div id="health-fill"></div>
+        </div>
+        <div class="dash-meter">
+          <span aria-hidden="true">DASH</span>
+          <div id="dash-charges" role="meter" aria-label="Cargas de dash" aria-valuemin="0" aria-valuemax="2" aria-valuenow="2"></div>
+        </div>
+        <div class="offense-meter">
+          <span id="offense-label" aria-hidden="true">COMBO</span>
+          <div id="offense-pips" role="meter" aria-label="Golpes disponíveis na sequência" aria-valuemin="0" aria-valuemax="4" aria-valuenow="4"></div>
+        </div>
+      </div>
+      <div id="hint" class="hint"></div>
+      <div id="interact-prompt" hidden></div>
+      <div id="npc-dialog" hidden role="status">
+        <strong></strong>
+        <p></p>
+        <small></small>
+      </div>
+    </div>
+    <div id="hurtfx"></div>
+    <div id="scan" hidden></div>
+
+    <main id="menu" class="screen" aria-labelledby="menu-title" hidden>
+      <h1 id="menu-title">
+        <img
+          class="title-art"
+          src="/src/assets/title.webp"
+          width="1424"
+          height="521"
+          alt="Chico Adventures 2"
+          draggable="false"
+        />
+      </h1>
+      <div class="menu-console">
+        <div id="menu-actions" class="title-actions">
+          <label class="chapter-choice" for="chapter-select">
+            <span>Fase</span>
+            <select id="chapter-select"></select>
+          </label>
+          <button type="button" data-action="route" lang="en">Start</button>
+          <button type="button" data-action="continue-route" hidden>Retomar do checkpoint</button>
+          <button type="button" data-action="arena">Arena livre</button>
+          <button type="button" data-action="settings">Configurações</button>
+        </div>
+        <div id="pause-actions" class="title-actions" hidden>
+          <h2>Em pausa</h2>
+          <button type="button" data-action="resume">Continuar</button>
+          <button type="button" data-action="restart">Reiniciar</button>
+          <button type="button" data-action="settings">Configurações</button>
+          <button type="button" data-action="menu">Menu principal</button>
+        </div>
+        <p class="record-line" id="session-record" role="status"></p>
+        <p class="menu-hint">
+          <kbd>W</kbd> <kbd>S</kbd> Escolher <span aria-hidden="true">·</span> <kbd>Enter</kbd> Confirmar
+        </p>
+      </div>
+
+      <section id="settings" class="settings-panel" hidden aria-labelledby="settings-title">
+        <div class="panel-heading">
+          <h2 id="settings-title">Configurações</h2>
+          <button type="button" data-action="close-settings">Voltar</button>
+        </div>
+        <div class="settings-tabs" aria-label="Categorias">
+          <button data-tab="presentation" aria-pressed="true">Exibição</button>
+          <button data-tab="audio" aria-pressed="false">Áudio</button>
+          <button data-tab="controls" aria-pressed="false">Controles</button>
+        </div>
+        <div id="pane-presentation" class="settings-content">
+          <label>Efeito CRT <input data-setting="crt" type="range" min="0" max="1" step=".05" /></label>
+          <label
+            >Sensibilidade da câmera
+            <input data-setting="sensitivity" type="range" min=".4" max="2.4" step=".1"
+          /></label>
+          <label
+            >Intensidade do movimento <input data-setting="motion" type="range" min="0" max="1" step=".05"
+          /></label>
+          <label>Resolução retrô <input data-setting="pixels" type="checkbox" /></label>
+          <label>Ajuste automático de desempenho <input data-setting="adaptive" type="checkbox" /></label>
+          <label>Paleta reduzida <input data-setting="palette" type="checkbox" /></label>
+          <label>Dicas durante o jogo <input data-setting="hints" type="checkbox" /></label>
+        </div>
+        <div id="pane-audio" class="settings-content" hidden>
+          <label>Música <input id="music-volume" type="range" min="0" max="1" step=".1" /></label>
+          <label>Efeitos <input id="sound-volume" type="range" min="0" max="1" step=".1" /></label>
+        </div>
+        <div id="pane-controls" class="settings-content" hidden>
+          <div class="controls-copy">
+            Clique numa tecla para remapear. No controle, A pula, B esquiva, X ataca, Y dá o golpe forte, RB
+            dá dash, RT desliza e LB fixa o alvo.
+          </div>
+          <div id="keylist"></div>
+          <div id="key-status" role="status"></div>
+          <button data-action="reset-keys">Restaurar teclas</button>
+        </div>
+      </section>
+    </main>
+
+    <section id="results" class="screen" hidden>
+      <div class="result-card">
+        <p class="district-name"><span class="signal-dot"></span><span id="result-chapter"></span></p>
+        <h2 id="result-title">Fase concluída.</h2>
+        <div id="result-details"></div>
+        <p id="result-note"></p>
+        <div class="action-stack result-actions">
+          <button data-action="next" class="primary" hidden>Próxima fase</button>
+          <button data-action="retry-chapter">Correr novamente</button>
+          <button data-action="menu">Menu principal</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="loading" class="screen">
+      <div class="loading-inner">
+        <img
+          class="title-art"
+          src="/src/assets/title.webp"
+          width="1424"
+          height="521"
+          alt="Chico Adventures 2"
+          draggable="false"
+        />
+        <div id="lbar"><div id="lfill"></div></div>
+        <p id="lstep">Preparando o distrito</p>
+      </div>
+    </div>
+    <div id="boot-error" class="screen" role="alert" hidden></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

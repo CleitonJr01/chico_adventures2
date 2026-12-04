@@ -1,0 +1,696 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import castUrl from '../assets/elenco.glb?url';
+import heroUrl from '../assets/chico.glb?url';
+import { clamp, smoothstep as es } from '../engine/math';
+import { enrichHeroPose } from './character-performance';
+import { createHoodedSource, hoodedKinds } from './hooded-rig';
+const V3 = THREE.Vector3;
+
+const V0 = new V3();
+const eb = (x) => {
+  x = clamp(x, 0, 1);
+  return 1 + 2.5 * Math.pow(x - 1, 3) + 1.5 * Math.pow(x - 1, 2);
+};
+const AT = [
+    { tw: [1.1, -1.2], sx: [0.8, -1.7], sz: [-1.4, -0.2], hx: [0.1, 0.55], y: [0.58, 0.62], ll: [-0.9, 0.5] },
+    { tw: [-1.1, 1.2], sx: [0.6, -1.6], sz: [-0.1, -1.5], hx: [0.1, 0.55], y: [0.58, 0.62], ll: [0.6, -0.8] },
+    { tw: [0.5, -0.4], sx: [1.3, -3.1], sz: [-0.6, -0.3], hx: [0.5, -0.15], y: [0.5, 0.7], ll: [-0.4, 0.4] },
+    { tw: [1.3, -1.4], sx: [-3, -1.1], sz: [-0.3, -0.2], hx: [-0.2, 1], y: [0.46, 0.6], ll: [-0.5, 0.6] },
+  ],
+  ATL = {
+    tw: [0.4, -0.3],
+    sx: [1.8, -3.2],
+    sz: [-0.4, -0.2],
+    hx: [0.5, -0.3],
+    y: [0.42, 0.75],
+    ll: [-0.5, 0.2],
+  };
+function mkTrail(scene) {
+  const N = 22,
+    g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 6), 3));
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(N * 6), 3));
+  const ix = [];
+  for (let i = 0; i < N - 1; i++) {
+    const a = i * 2;
+    ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  g.setIndex(ix);
+  const m = new THREE.Mesh(
+    g,
+    new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      transparent: true,
+      depthWrite: false,
+    }),
+  );
+  m.frustumCulled = false;
+  scene.add(m);
+  return m;
+}
+function trailStep(m, on, col) {
+  const N = 22,
+    H = m.hist;
+  if (on) {
+    m.g.updateMatrixWorld(true);
+    H.push([m.sw.localToWorld(new V3(0, -0.045, 0.016)), m.sw.localToWorld(new V3(0, -0.055, 0.084))]);
+  } else if (H.length) H.shift();
+  while (H.length > N) H.shift();
+  const g = m.tr.geometry,
+    p = g.attributes.position.array,
+    c = g.attributes.color.array;
+  for (let i = 0; i < N; i++) {
+    const h = H[Math.max(0, i - (N - H.length))],
+      v = H.length ? Math.pow(i / (N - 1), 1.6) * Math.min(1, H.length / 8) * 0.9 : 0,
+      a = h ? h[0] : V0,
+      b = h ? h[1] : V0;
+    p.set([a.x, a.y, a.z, b.x, b.y, b.z], i * 6);
+    c.set([col[0] * v, col[1] * v, col[2] * v, col[0] * v, col[1] * v, col[2] * v], i * 6);
+  }
+  g.attributes.position.needsUpdate = g.attributes.color.needsUpdate = true;
+}
+export function animRig(m, s, rdt) {
+  const md = s.mode,
+    atk = md === 'atk' && s.at,
+    k = 1 - Math.exp(-(atk ? 42 : md === 'dash' ? 35 : 24) * rdt),
+    run = Math.min(1, s.spd / 7),
+    spr = Math.min(1, s.spd / 18),
+    tt = performance.now() / 1000;
+  m.ph += rdt * (m.hero ? 3.5 + s.spd * 1.25 : 5 + s.spd * 0.8);
+  const w = Math.sin(m.ph),
+    w2 = Math.sin(m.ph * 2);
+  const T = {
+    y: 0.64 + Math.sin(tt * 2.2) * 0.012 * (1 - run) - Math.abs(w) * 0.06 * run,
+    hx: 0.12 + 0.38 * run + 0.25 * spr,
+    hz: 0,
+    ty: w * 0.35 * run,
+    rt: 0,
+    hd: -0.1 * run + w2 * 0.03 * run,
+    lsx: w * 1.0 * run,
+    lsz: 0.1,
+    lex: -0.3 - 0.9 * run,
+    rsx: -w * 1.0 * run,
+    rsz: -0.1,
+    rex: -0.3 - 0.9 * run,
+    llx: -w * 1.1 * run,
+    lkx: Math.max(0, w) * 1.3 * run + 0.08,
+    rlx: w * 1.1 * run,
+    rkx: Math.max(0, -w) * 1.3 * run + 0.08,
+  };
+  if (s.air && md === 'free') {
+    T.llx = -0.5;
+    T.lkx = 0.9;
+    T.rlx = 0.35;
+    T.rkx = 0.7;
+    T.lsz = 0.9;
+    T.rsz = -0.9;
+    T.lsx = T.rsx = -0.3;
+    T.hx = s.vy > 0 ? 0.05 : 0.3;
+    T.ty = 0;
+  }
+  if (md === 'dash') {
+    T.hx = 1.05;
+    T.lsx = T.rsx = 1.5;
+    T.lex = T.rex = -0.1;
+    T.llx = 0.8;
+    T.rlx = 0.5;
+    T.lkx = 1;
+    T.rkx = 0.3;
+    T.hd = -0.5;
+    T.ty = 0;
+  } else if (md === 'slide' || md === 'roll') {
+    const rolling = md === 'roll';
+    Object.assign(T, {
+      y: rolling ? 0.39 : 0.35,
+      hx: rolling ? 1.22 : 0.78,
+      hd: -0.24,
+      lsx: -0.4,
+      rsx: 0.45,
+      llx: -1.4,
+      lkx: 0.3,
+      rlx: -0.58,
+      rkx: 1.2,
+    });
+  } else if (md === 'grind') {
+    Object.assign(T, {
+      y: 0.54,
+      hx: 0.27,
+      hz: 0.17 + Math.sin(tt * 13) * 0.038,
+      ty: -0.5,
+      llx: -0.58,
+      lkx: 0.7,
+      rlx: 0.35,
+      rkx: 0.64,
+      lsz: 0.91,
+      rsz: -1.05,
+      lex: -0.32,
+      rex: -0.37,
+    });
+  } else if (md === 'parry') {
+    Object.assign(T, {
+      y: 0.58,
+      hx: 0.2,
+      ty: 0.38,
+      lsx: -1.31,
+      lex: -1.32,
+      lsz: 0.43,
+      rsx: -0.74,
+      rex: -1.29,
+      rsz: -0.28,
+      llx: -0.43,
+      rlx: 0.27,
+      lkx: 0.45,
+      rkx: 0.43,
+    });
+  } else if (md === 'charge') {
+    Object.assign(T, {
+      y: 0.59,
+      hx: 0.23,
+      ty: -0.55,
+      rt: 0.23,
+      lsx: -0.38,
+      lex: -0.88,
+      rsx: 0.93,
+      rex: -1.4,
+      rsz: -0.49,
+      llx: -0.5,
+      rlx: 0.24,
+      lkx: 0.62,
+      rkx: 0.39,
+    });
+  } else if (md === 'dodge') {
+    T.hx = 0.95;
+    T.y = 0.45;
+    T.llx = T.rlx = -0.9;
+    T.lkx = T.rkx = 1.5;
+    T.lsx = T.rsx = -0.8;
+    T.lex = T.rex = -1.2;
+    T.hd = 0.3;
+    T.ty = 0;
+  } else if (md === 'hurt') {
+    T.hx = -0.6;
+    T.lsz = 1.2;
+    T.rsz = -1.2;
+    T.lsx = T.rsx = 0.4;
+    T.hd = 0.4;
+    T.llx = 0.3;
+    T.rlx = -0.2;
+    T.ty = 0;
+  } else if (md === 'wall') {
+    T.hz = m.side * 0.85;
+    T.lsz = m.side > 0 ? 1.4 : 0.2;
+    T.rsz = m.side > 0 ? -0.2 : -1.4;
+    T.llx = -w * 1.1;
+    T.rlx = w * 1.1;
+    T.lkx = Math.max(0, w) * 1.2 + 0.3;
+    T.rkx = Math.max(0, -w) * 1.2 + 0.3;
+    T.hx = 0.2;
+    T.ty = 0;
+  } else if (md === 'mantle') {
+    const u = s.u || 0;
+    T.hx = 0.3 + 0.5 * u;
+    T.y = 0.64 - 0.1 * u;
+    T.lsx = T.rsx = -2.7 + 2.2 * u;
+    T.lsz = 0.3;
+    T.rsz = -0.3;
+    T.lex = T.rex = -0.3 - 1.2 * u;
+    T.llx = -0.4 - (u > 0.5 ? 0.8 : 0);
+    T.rlx = 0.5;
+    T.lkx = 1.1;
+    T.rkx = 1.3;
+    T.ty = 0;
+  } else if (md === 'dead') {
+    T.hx = -1.45;
+    T.y = 0.35;
+    T.lsz = 1;
+    T.rsz = -1;
+    T.llx = T.rlx = 0.2;
+    T.ty = 0;
+  } else if (atk && m.hero) {
+  } else if (atk) {
+    const a = s.at,
+      h = a.hs,
+      e = a.he,
+      t = s.t,
+      A = a.launch ? ATL : AT[Math.min(s.step || 0, 3)],
+      e0 = es(t / h),
+      e1 = eb((t - h) / Math.max(0.001, e - h)),
+      e2 = es((t - e) / Math.max(0.001, a.dur - e)),
+      v = (p, n) =>
+        t < h ? n + (p[0] - n) * e0 : t < e ? p[0] + (p[1] - p[0]) * e1 : p[1] + (n - p[1]) * e2;
+    T.ty = v(A.tw, 0);
+    T.rsx = v(A.sx, 0);
+    T.rsz = v(A.sz, -0.1);
+    T.hx = v(A.hx, 0.3);
+    T.y = v(A.y, 0.64);
+    T.llx = v(A.ll, 0);
+    T.rlx = -T.llx * 0.8;
+    T.lkx = 0.55;
+    T.rkx = 0.5;
+    T.rex = -0.5;
+    T.lsx = -T.rsx * 0.3;
+    T.lsz = 0.6;
+    T.lex = -0.8;
+    T.rt = -T.ty * 0.3;
+    if (a.slam) {
+      T.hx = 1.5;
+      T.rsx = T.lsx = -2.8;
+      T.llx = T.rlx = 0.8;
+      T.y = 0.55;
+      T.ty = 0;
+      T.rt = 0;
+    }
+    if (s.air && !a.slam) {
+      T.llx = -0.6;
+      T.lkx = 1;
+      T.rlx = 0.3;
+      T.rkx = 0.8;
+    }
+  }
+  if (m.cast) heroAdapt(m, T, s);
+  if (m.hero) {
+    if (md === 'free' && !s.air) heroLoco(m, T, s, tt);
+    else if (atk) heroAtk(m, T, s);
+    enrichHeroPose(T, s, tt, m);
+  }
+  const ap = (o, p, v) => {
+    o.rotation[p] += (v - o.rotation[p]) * k;
+  };
+  m.hips.position.y += (T.y - m.hips.position.y) * k;
+  ap(m.hips, 'z', T.hz);
+  ap(m.hips, 'y', T.rt);
+  ap(m.torso, 'x', T.hx);
+  ap(m.torso, 'y', T.ty);
+  ap(m.head, 'x', T.hd);
+  ap(m.sL, 'x', T.lsx);
+  ap(m.sL, 'z', T.lsz);
+  ap(m.eL, 'x', T.lex);
+  ap(m.sR, 'x', T.rsx);
+  ap(m.sR, 'z', T.rsz);
+  ap(m.eR, 'x', T.rex);
+  ap(m.hpL, 'x', T.llx);
+  ap(m.knL, 'x', T.lkx);
+  ap(m.hpR, 'x', T.rlx);
+  ap(m.knR, 'x', T.rkx);
+  if (m.hero) heroStretch(m, T, k);
+  m.root.rotation.y = s.spin || 0;
+  m.root.rotation.z += ((s.lean || 0) - m.root.rotation.z) * (1 - Math.exp(-12 * rdt));
+  if (s.air) {
+    m.lvy = s.vy;
+    m.wa = 1;
+  } else {
+    if (m.wa && m.lvy < -8) m.sq = 0.7;
+    m.wa = 0;
+  }
+  m.sq += ((s.air ? 1 + clamp(s.vy * 0.008, -0.1, 0.16) : 1) - m.sq) * (1 - Math.exp(-13 * rdt));
+  m.root.scale.set(1 / Math.sqrt(m.sq), m.sq, 1 / Math.sqrt(m.sq));
+  if (m.tail) m.tail.rotation.x = clamp(0.15 + s.spd * 0.04, 0, 1.1) + Math.sin(tt * 9) * 0.12 * run;
+  if (m.sw) trailStep(m, !!s.trail, s.col || [0.3, 0.75, 1]);
+}
+const HERO_SC = 1.7;
+const HY = 0.36;
+const HLEG = 0.28;
+const HYS = 0.7 / HERO_SC;
+let cast;
+
+export function prepareCast() {
+  if (cast) return cast;
+  const loader = new GLTFLoader();
+  cast = Promise.all([loader.loadAsync(castUrl), loader.loadAsync(heroUrl)])
+    .then(([ensemble, original]) => {
+      const actors = new Map(ensemble.scene.children.map((actor) => [actor.name, actor]));
+      const hero = original.scene.getObjectByName('ChicoRig');
+      if (!hero) throw new Error('Modelo original do Chico sem esqueleto.');
+      actors.set('chico', hero);
+      for (const kind of hoodedKinds) actors.set(kind, createHoodedSource(kind));
+      for (const root of actors.values()) {
+        root.traverse((object) => {
+          if (object.isMesh) object.geometry.userData.cast = true;
+        });
+      }
+      return actors;
+    })
+    .catch((error) => {
+      cast = undefined;
+      throw error;
+    });
+  return cast;
+}
+
+export function createCastRig(assets, kind, scale = HERO_SC, scene = null) {
+  const source = assets.get(kind);
+  if (!source) throw new Error(`Personagem ausente do elenco: ${kind}`);
+  const root = clone(source);
+  const mesh = root.getObjectByProperty('isSkinnedMesh', true);
+  const bones = mesh?.skeleton.bones;
+  const hooded = hoodedKinds.includes(kind);
+  if (bones?.length !== (hooded ? 14 : 13)) throw new Error(`Esqueleto inválido: ${kind}`);
+  const [hips, torso, head, sL, eL, sR, eR, hpL, knL, hpR, knR, hdL, hdR, tail] = bones;
+
+  const multiMaterial = Array.isArray(mesh.material);
+  const surfaces = multiMaterial ? mesh.material : [mesh.material];
+  const mats = surfaces.map((surface) => {
+    const instance = surface.clone();
+    if (instance.map) instance.map = instance.map.clone();
+    return instance;
+  });
+  mesh.material = multiMaterial ? mats : mats[0];
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  mesh.frustumCulled = false;
+
+  const g = new THREE.Group();
+  g.add(root);
+  // O molde encapuzado conserva as proporções da arena original.
+  g.scale.setScalar(hooded ? scale * 0.35 : scale);
+  if (scene) scene.add(g);
+  const hero = kind === 'chico';
+  const tr = hero && scene ? mkTrail(scene) : null;
+  return {
+    g,
+    root,
+    hips,
+    torso,
+    head,
+    sL,
+    eL,
+    sR,
+    eR,
+    hpL,
+    knL,
+    hpR,
+    knR,
+    hdL,
+    hdR,
+    tail: tail ?? null,
+    sw: tr ? hdR : null,
+    tr,
+    hist: [],
+    mats: mats.filter((material) => material.emissive),
+    ph: 0,
+    side: 1,
+    sq: 1,
+    lvy: 0,
+    wa: 0,
+    hero,
+    cast: !hooded,
+  };
+}
+
+function heroLoco(m, T, s, tt) {
+  const sp = s.spd,
+    a = clamp(sp / 8, 0, 1),
+    b = clamp((sp - 8) / 6, 0, 1),
+    g = clamp(sp / 1.5, 0, 1),
+    ph = m.ph,
+    w = Math.sin(ph),
+    c = Math.cos(ph),
+    wa = Math.sin(ph - 0.35),
+    br = Math.sin(tt * 1.7),
+    AL = (0.3 + 0.55 * a + 0.5 * b) * g,
+    AA = (0.35 + 0.5 * a + 0.4 * b) * g,
+    KF = (0.35 + 0.5 * a + 0.5 * b) * g,
+    EF = (0.3 + 0.45 * a + 0.5 * b) * g;
+  T.llx = -w * AL;
+  T.rlx = w * AL;
+  T.lkx = 0.06 * g + KF * Math.pow(Math.max(0, c), 1.2) + 0.18 * g * Math.max(0, -c);
+  T.rkx = 0.06 * g + KF * Math.pow(Math.max(0, -c), 1.2) + 0.18 * g * Math.max(0, c);
+  T.y =
+    HY -
+    HLEG * (1 - Math.cos(AL * Math.abs(w))) * 0.9 +
+    0.014 * g * (a + b) * Math.abs(c) +
+    br * 0.004 * (1 - g);
+  T.hx = (0.04 + 0.2 * a + 0.3 * b) * g + br * 0.022 * (1 - g);
+  T.rt = -w * 0.13 * g * (a + 0.5 * b);
+  T.ty = w * (0.1 + 0.2 * a + 0.1 * b) * g;
+  T.hz = c * 0.05 * g * a;
+  T.hd = -T.hx * 0.55 + Math.sin(ph * 2) * 0.02 * g + Math.sin(tt * 0.8) * 0.035 * (1 - g);
+  T.lsx = AA * wa;
+  T.rsx = -AA * wa;
+  T.lex = -(EF + 0.5 * g * Math.max(0, -wa));
+  T.rex = -(EF + 0.5 * g * Math.max(0, wa));
+  T.lsz = 0.03 * g + Math.sin(tt * 1.3) * 0.025 * (1 - g);
+  T.rsz = -0.03 * g - Math.sin(tt * 1.1) * 0.025 * (1 - g);
+}
+/* Converte a pose base para as proporções do esqueleto do elenco. */
+function heroAdapt(m, T, s) {
+  T.y = HY + (T.y - 0.64) * HYS;
+  if (s.mode === 'free' && !s.air) T.y -= HLEG * (1 - Math.cos(Math.max(Math.abs(T.llx), Math.abs(T.rlx))));
+  T.hx -= 0.12;
+  T.lsz -= 0.1;
+  T.rsz += 0.1;
+  T.lex = (T.lex + 0.3) * 0.6;
+  T.rex = (T.rex + 0.3) * 0.6;
+  T.lkx -= 0.08;
+  T.rkx -= 0.08;
+}
+/* ataques do herói v2: antecipação > impacto > follow-through, partindo da pose atual (combos fluidos). O braço/perna estica no impacto. */
+const HK = [
+    'hx',
+    'ty',
+    'hz',
+    'rt',
+    'y',
+    'hd',
+    'lsx',
+    'lsz',
+    'lex',
+    'rsx',
+    'rsz',
+    'rex',
+    'llx',
+    'lkx',
+    'rlx',
+    'rkx',
+    'lst',
+    'rst',
+    'lgs',
+    'rgs',
+  ],
+  HLAG = {
+    rt: 0,
+    y: 0,
+    llx: 0,
+    rlx: 0,
+    lkx: 0,
+    rkx: 0,
+    lgs: 0,
+    rgs: 0,
+    hx: 0.01,
+    ty: 0.01,
+    hz: 0.01,
+    lsx: 0.012,
+    rsx: 0.012,
+    lsz: 0.012,
+    rsz: 0.012,
+    lex: 0.022,
+    rex: 0.022,
+    lst: 0.02,
+    rst: 0.02,
+    hd: 0.03,
+  },
+  HNEU = {
+    hx: 0,
+    ty: 0,
+    hz: 0,
+    rt: 0,
+    y: 0,
+    hd: 0,
+    lsx: 0,
+    lsz: 0,
+    lex: 0,
+    rsx: 0,
+    rsz: 0,
+    rex: 0,
+    llx: 0,
+    lkx: 0,
+    rlx: 0,
+    rkx: 0,
+    lst: 1,
+    rst: 1,
+    lgs: 1,
+    rgs: 1,
+  };
+function hMir(A) {
+  const o = {};
+  for (const k in A) {
+    let n = k,
+      v = A[k];
+    if (k[0] === 'l') n = 'r' + k.slice(1);
+    else if (k[0] === 'r' && k !== 'rt') n = 'l' + k.slice(1);
+    if (k === 'ty' || k === 'rt' || k === 'hz' || /^[lr]sz$/.test(k)) v = v.map((x) => -x);
+    o[n] = v;
+  }
+  return o;
+}
+const HG0 = {
+  hx: [-0.02, 0.34, 0.3],
+  ty: [-0.5, 0.5, 0.45],
+  rt: [-0.3, 0.32, 0.28],
+  hz: [0.05, -0.04, -0.03],
+  y: [-0.04, -0.05, -0.04],
+  hd: [0, -0.12, -0.1],
+  rsx: [0.75, -1.48, -1.42],
+  rex: [-1.8, -0.05, -0.1],
+  rsz: [-0.15, 0.12, 0.1],
+  rst: [1, 1.9, 1.75],
+  lsx: [-0.8, -0.75, -0.75],
+  lex: [-1.5, -1.5, -1.5],
+  lsz: [0.15, 0.2, 0.2],
+  llx: [-0.35, -0.55, -0.5],
+  lkx: [0.3, 0.5, 0.45],
+  rlx: [0.3, 0.45, 0.4],
+  rkx: [0.35, 0.85, 0.7],
+};
+const HG = [
+    HG0,
+    hMir(HG0),
+    {
+      hx: [-0.1, -0.3, -0.35],
+      ty: [0.1, -0.2, -0.2],
+      rt: [0, -0.1, -0.1],
+      y: [-0.03, -0.02, -0.02],
+      hd: [0.05, 0.1, 0.1],
+      rlx: [-1, -1.5, -1.4],
+      rkx: [1.9, 0.08, 0.2],
+      rgs: [1, 1.55, 1.45],
+      llx: [0.08, 0.12, 0.1],
+      lkx: [0.25, 0.2, 0.2],
+      lsx: [-0.3, 0.4, 0.4],
+      lsz: [0.7, 0.9, 0.9],
+      lex: [-0.6, -0.4, -0.4],
+      rsx: [-0.5, 0.5, 0.5],
+      rsz: [-0.7, -0.9, -0.9],
+      rex: [-0.7, -0.4, -0.4],
+    },
+    {
+      hx: [0.15, 0.05, 0.05],
+      y: [-0.05, -0.03, -0.03],
+      rsz: [-1.2, -1.4, -1.4],
+      lsz: [1.2, 1.4, 1.4],
+      rsx: [-0.2, -0.1, -0.1],
+      lsx: [-0.2, -0.1, -0.1],
+      rex: [-0.2, -0.05, -0.05],
+      lex: [-0.2, -0.05, -0.05],
+      lst: [1, 1.7, 1.6],
+      rst: [1, 1.7, 1.6],
+      rlx: [0.2, -1.1, -1],
+      rkx: [1.2, 0.15, 0.2],
+      rgs: [1, 1.4, 1.3],
+      llx: [0, 0.1, 0.1],
+      lkx: [0.3, 0.3, 0.3],
+    },
+  ],
+  HLN = {
+    y: [-0.09, 0.03, 0.02],
+    hx: [0.35, -0.18, -0.15],
+    ty: [-0.3, 0.55, 0.5],
+    rt: [-0.2, 0.3, 0.25],
+    hd: [0.1, 0.25, 0.2],
+    rsx: [0.9, -3.05, -3],
+    rex: [-0.4, -0.05, -0.1],
+    rsz: [-0.1, 0.1, 0.1],
+    rst: [1, 2, 1.8],
+    lsx: [-0.7, -0.5, -0.5],
+    lex: [-1.4, -1.4, -1.4],
+    lsz: [0.15, 0.2, 0.2],
+    llx: [-0.4, 0.15, 0.1],
+    lkx: [0.7, 0.1, 0.1],
+    rlx: [0.3, 0.1, 0.1],
+    rkx: [0.7, 0.1, 0.1],
+  },
+  HSL = {
+    hx: [0.9, 1.4, 1.4],
+    y: [-0.04, -0.05, -0.05],
+    rsx: [-2.6, -2.9, -2.9],
+    lsx: [-2.6, -2.9, -2.9],
+    rsz: [-0.1, -0.1, -0.1],
+    lsz: [0.1, 0.1, 0.1],
+    rex: [-0.1, -0.05, -0.05],
+    lex: [-0.1, -0.05, -0.05],
+    rst: [1, 1.5, 1.5],
+    lst: [1, 1.5, 1.5],
+    llx: [0.5, 0.9, 0.9],
+    rlx: [0.5, 0.9, 0.9],
+    lkx: [0.5, 0.4, 0.4],
+    rkx: [0.5, 0.4, 0.4],
+  };
+function hFrom(m) {
+  return {
+    hx: m.torso.rotation.x,
+    ty: m.torso.rotation.y,
+    hz: m.hips.rotation.z,
+    rt: m.hips.rotation.y,
+    y: m.hips.position.y - HY,
+    hd: m.head.rotation.x,
+    lsx: m.sL.rotation.x,
+    lsz: m.sL.rotation.z,
+    lex: m.eL.rotation.x,
+    rsx: m.sR.rotation.x,
+    rsz: m.sR.rotation.z,
+    rex: m.eR.rotation.x,
+    llx: m.hpL.rotation.x,
+    lkx: m.knL.rotation.x,
+    rlx: m.hpR.rotation.x,
+    rkx: m.knR.rotation.x,
+    lst: m.sL.scale.y,
+    rst: m.sR.scale.y,
+    lgs: m.hpL.scale.y,
+    rgs: m.hpR.scale.y,
+  };
+}
+function heroAtk(m, T, s) {
+  const a = s.at,
+    t = s.t;
+  if (m.pt === undefined || t < m.pt - 0.0005 || m.pa !== a) m.from = hFrom(m);
+  m.pt = t;
+  m.pa = a;
+  let A = a.launch ? HLN : a.slam ? HSL : HG[Math.min(s.step || 0, 3)];
+  if (s.air && !a.launch && !a.slam) {
+    A = Object.assign({}, A, { y: [0, 0, 0] });
+    if ((s.step || 0) !== 2)
+      A = Object.assign(A, {
+        llx: [-0.5, -0.5, -0.5],
+        lkx: [0.9, 0.9, 0.9],
+        rlx: [0.3, 0.3, 0.3],
+        rkx: [0.7, 0.7, 0.7],
+      });
+  }
+  const du = a.dur,
+    tw = a.hs * 0.92,
+    th = a.slam ? a.hs + 0.1 : (a.hs + a.he) / 2,
+    to = Math.min(a.he + 0.03, du - 0.01),
+    f = m.from;
+  for (const k of HK) {
+    const n = HNEU[k],
+      p = A[k],
+      v0 = f[k] !== undefined ? f[k] : n,
+      V = p ? [v0, p[0], p[1], p[2], n] : [v0, n, n, n, n],
+      tc = t - (HLAG[k] || 0);
+    let r;
+    if (tc < tw) r = V[0] + (V[1] - V[0]) * es(tc / tw);
+    else if (tc < th) r = V[1] + (V[2] - V[1]) * eb((tc - tw) / (th - tw));
+    else if (tc < to) r = V[2] + (V[3] - V[2]) * es((tc - th) / (to - th));
+    else r = V[3] + (V[4] - V[3]) * es((tc - to) / Math.max(0.001, du - to));
+    T[k] = r;
+  }
+  T.y += HY;
+  T.rt = T.rt || 0;
+}
+function heroStretch(m, T, k) {
+  const u = (o, v) => {
+    o.scale.y += (v - o.scale.y) * k;
+  };
+  u(m.sL, T.lst || 1);
+  u(m.sR, T.rst || 1);
+  u(m.hpL, T.lgs || 1);
+  u(m.hpR, T.rgs || 1);
+  m.hdL.scale.y = 1 / m.sL.scale.y;
+  m.hdR.scale.y = 1 / m.sR.scale.y;
+  m.knL.scale.y = 1 / m.hpL.scale.y;
+  m.knR.scale.y = 1 / m.hpR.scale.y;
+}

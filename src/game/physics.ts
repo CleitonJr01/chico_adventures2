@@ -1,0 +1,202 @@
+import RAPIER from '@dimforge/rapier3d';
+import { Vector3 } from 'three';
+import { FIXED_STEP } from '../engine/frame-loop';
+import type { ArenaLayout, JumpPad, Platform } from './arena-layout';
+
+const TERRAIN = 0x0001;
+const CHARACTER = 0x0002;
+const TRIGGER = 0x0004;
+const terrainGroups = (TERRAIN << 16) | CHARACTER;
+const characterGroups = (CHARACTER << 16) | TERRAIN;
+const triggerGroups = (TRIGGER << 16) | CHARACTER;
+const sensorQueryGroups = (CHARACTER << 16) | TRIGGER;
+const UPRIGHT = { x: 0, y: 0, z: 0, w: 1 };
+const GRAVITY = 38;
+const SKIN = 0.02;
+export const JUMP_PAD_RADIUS = 1.25;
+
+export interface ActorBody {
+  pos: Vector3;
+  vel: Vector3;
+  r: number;
+  grounded: boolean;
+  wb: Platform | null;
+  wk: Vector3 | null;
+  wn: Vector3 | null;
+}
+
+export function createPhysics(layout: ArenaLayout) {
+  const world = new RAPIER.World({ x: 0, y: -GRAVITY, z: 0 });
+  world.timestep = FIXED_STEP;
+  const controller = world.createCharacterController(SKIN);
+  const walls = new Map<number, Platform>();
+  const pads = new Map<number, JumpPad>();
+  const characters = new WeakMap<ActorBody, { collider: RAPIER.Collider; halfHeight: number }>();
+  const cameraProbe = new RAPIER.Ball(0.28);
+  const origin = new Vector3();
+  const delta = new Vector3();
+  const normal = new Vector3();
+  const triggerProbe = new RAPIER.Ball(0.2);
+  const ray = new RAPIER.Ray(origin, delta);
+  const solidOnly = RAPIER.QueryFilterFlags.EXCLUDE_SENSORS;
+  const surfaces = new Map<number, 'concreto' | 'metal'>();
+
+  world.createCollider(
+    RAPIER.ColliderDesc.cuboid(layout.radius + 1, 0.5, layout.radius + 1)
+      .setTranslation(0, -0.5, 0)
+      .setCollisionGroups(terrainGroups),
+  );
+  for (const platform of layout.platforms) {
+    const base = platform.base ?? 0;
+    const collider = world.createCollider(
+      RAPIER.ColliderDesc.cuboid(platform.w / 2, (platform.h - base) / 2, platform.d / 2)
+        .setTranslation(platform.x, (platform.h + base) / 2, platform.z)
+        .setCollisionGroups(terrainGroups),
+    );
+    walls.set(collider.handle, platform);
+    if (platform.surface) surfaces.set(collider.handle, platform.surface);
+  }
+  for (const ramp of layout.ramps ?? []) {
+    const { x, z, w, d, low, high, axis, reverse } = ramp;
+    const corners = [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+    ];
+    const vertices = new Float32Array(
+      corners
+        .flatMap(([a, b]) => [x + (a * w) / 2, low - 0.38, z + (b * d) / 2])
+        .concat(
+          corners.flatMap(([a, b]) => [
+            x + (a * w) / 2,
+            (axis === 'z' ? b : a) * (reverse ? -1 : 1) < 0 ? high : low,
+            z + (b * d) / 2,
+          ]),
+        ),
+    );
+    const hull = RAPIER.ColliderDesc.convexHull(vertices);
+    if (!hull) continue;
+    const collider = world.createCollider(hull.setCollisionGroups(terrainGroups));
+    surfaces.set(collider.handle, 'metal');
+  }
+  for (const pad of layout.jumpPads) {
+    const collider = world.createCollider(
+      RAPIER.ColliderDesc.cylinder(0.12, JUMP_PAD_RADIUS)
+        .setTranslation(pad.x, 0.12, pad.z)
+        .setSensor(true)
+        .setCollisionGroups(triggerGroups),
+    );
+    pads.set(collider.handle, pad);
+  }
+  world.step();
+
+  function register(body: ActorBody, height: number) {
+    const halfHeight = height / 2;
+    const collider = world.createCollider(
+      RAPIER.ColliderDesc.capsule(halfHeight - body.r, body.r)
+        .setTranslation(body.pos.x, body.pos.y + halfHeight + SKIN, body.pos.z)
+        .setCollisionGroups(characterGroups),
+    );
+    characters.set(body, { collider, halfHeight });
+  }
+
+  function move(body: ActorBody, dt: number, gravityScale: number) {
+    const character = characters.get(body);
+    if (!character) throw new Error('Corpo do personagem precisa ser registrado.');
+    const { collider, halfHeight } = character;
+    origin.set(body.pos.x, body.pos.y + halfHeight + SKIN, body.pos.z);
+    collider.setTranslation(origin);
+    body.vel.y -= GRAVITY * gravityScale * dt;
+    delta.copy(body.vel).multiplyScalar(dt);
+    controller.computeColliderMovement(
+      collider,
+      delta,
+      RAPIER.QueryFilterFlags.EXCLUDE_SENSORS,
+      characterGroups,
+    );
+    const actual = controller.computedMovement();
+    body.pos.x += actual.x;
+    body.pos.y = Math.max(0, body.pos.y + actual.y);
+    body.pos.z += actual.z;
+    body.grounded = controller.computedGrounded() && body.vel.y <= 0;
+    body.wn = body.wk = body.wb = null;
+
+    for (let index = 0; index < controller.numComputedCollisions(); index++) {
+      const contact = controller.computedCollision(index);
+      if (!contact) continue;
+      const outward = contact.normal1;
+      if (outward.y < -0.6 && body.vel.y > 0) body.vel.y = 0;
+      if (Math.abs(outward.y) > 0.48 || !contact.collider) continue;
+      const platform = walls.get(contact.collider.handle);
+      if (!platform) continue;
+      normal.set(outward.x, 0, outward.z).normalize();
+      body.wb = platform;
+      body.wk = normal.clone();
+      if (body.pos.y < platform.h - 1.6) body.wn = body.wk;
+    }
+    if (body.grounded) body.vel.y = 0;
+
+    const distance = Math.hypot(body.pos.x, body.pos.z);
+    if (distance > layout.radius) {
+      body.pos.x *= layout.radius / distance;
+      body.pos.z *= layout.radius / distance;
+    }
+  }
+
+  function cameraFraction(from: Vector3, to: Vector3) {
+    delta.subVectors(to, from);
+    const collision = world.castShape(
+      from,
+      UPRIGHT,
+      delta,
+      cameraProbe,
+      SKIN,
+      1,
+      false,
+      RAPIER.QueryFilterFlags.EXCLUDE_SENSORS,
+      characterGroups,
+    );
+    return collision?.time_of_impact ?? 1;
+  }
+
+  function jumpPadAt(feet: Vector3) {
+    origin.set(feet.x, feet.y + 0.12, feet.z);
+    const hit = world.intersectionWithShape(
+      origin,
+      UPRIGHT,
+      triggerProbe,
+      RAPIER.QueryFilterFlags.EXCLUDE_SOLIDS,
+      sensorQueryGroups,
+    );
+    return hit ? pads.get(hit.handle) : undefined;
+  }
+
+  function cast(from: Vector3, to: Vector3, height = 0) {
+    origin.copy(from);
+    origin.y += height;
+    delta.subVectors(to, from);
+    return world.castRay(ray, 1, true, solidOnly, characterGroups);
+  }
+
+  function groundSurface(position: Vector3) {
+    origin.copy(position);
+    origin.y += 0.15;
+    delta.set(0, -1, 0);
+    const contact = world.castRay(ray, 0.5, true, solidOnly, characterGroups);
+    return contact ? (surfaces.get(contact.collider.handle) ?? 'concreto') : 'concreto';
+  }
+
+  return {
+    register,
+    move,
+    cameraFraction,
+    jumpPadAt,
+    groundSurface,
+    unobstructed: (from: Vector3, to: Vector3, height = 0) => !cast(from, to, height),
+    step: () => world.step(),
+    dispose() {
+      world.free();
+    },
+  };
+}
