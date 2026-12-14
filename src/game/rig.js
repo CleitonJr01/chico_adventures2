@@ -2,9 +2,13 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import castUrl from '../assets/elenco.glb?url';
-import heroUrl from '../assets/chico.glb?url';
-import { clamp, smoothstep as es } from '../engine/math';
+import civiliansUrl from '../assets/civis.glb?url';
+import heroUrl from '../assets/chiconerd-low-poly.glb?url';
+import leviUrl from '../assets/levi-feras-low-poly.glb?url';
+import { clamp, lerpAngle, smoothstep as es } from '../engine/math';
 import { enrichHeroPose } from './character-performance';
+import { bindChicoNerd } from './chiconerd-rig';
+import { bindLevi } from './levi-rig';
 import { createHoodedSource, hoodedKinds } from './hooded-rig';
 const V3 = THREE.Vector3;
 
@@ -76,7 +80,8 @@ function trailStep(m, on, col) {
 export function animRig(m, s, rdt) {
   const md = s.mode,
     atk = md === 'atk' && s.at,
-    k = 1 - Math.exp(-(atk ? 42 : md === 'dash' ? 35 : 24) * rdt),
+    quickPose = md === 'dash' || md === 'roll' || md === 'dodge' || (md === 'free' && s.trick),
+    k = 1 - Math.exp(-(atk ? 56 : quickPose ? 40 : 24) * rdt),
     run = Math.min(1, s.spd / 7),
     spr = Math.min(1, s.spd / 18),
     tt = performance.now() / 1000;
@@ -122,7 +127,7 @@ export function animRig(m, s, rdt) {
     T.rkx = 0.3;
     T.hd = -0.5;
     T.ty = 0;
-  } else if (md === 'slide' || md === 'roll') {
+  } else if (!m.hero && (md === 'slide' || md === 'roll')) {
     const rolling = md === 'roll';
     Object.assign(T, {
       y: rolling ? 0.39 : 0.35,
@@ -150,6 +155,20 @@ export function animRig(m, s, rdt) {
       lex: -0.32,
       rex: -0.37,
     });
+    if (s.cable) {
+      Object.assign(T, {
+        y: 0.47,
+        hx: 0.06,
+        hz: 0.09 + Math.sin(tt * 8) * 0.055,
+        ty: -0.96,
+        llx: -0.65,
+        lkx: 0.78,
+        rlx: -0.34,
+        rkx: 0.81,
+        lsz: 1.24,
+        rsz: -1.34,
+      });
+    }
   } else if (md === 'parry') {
     Object.assign(T, {
       y: 0.58,
@@ -182,7 +201,7 @@ export function animRig(m, s, rdt) {
       lkx: 0.62,
       rkx: 0.39,
     });
-  } else if (md === 'dodge') {
+  } else if (!m.hero && md === 'dodge') {
     T.hx = 0.95;
     T.y = 0.45;
     T.llx = T.rlx = -0.9;
@@ -276,6 +295,32 @@ export function animRig(m, s, rdt) {
     if (md === 'free' && !s.air) heroLoco(m, T, s, tt);
     else if (atk) heroAtk(m, T, s);
     enrichHeroPose(T, s, tt, m);
+    if (md === 'free' && !s.air) {
+      const incline = clamp(s.groundForward ?? 0, -.5, .5);
+      const cross = clamp(s.groundAcross ?? 0, -.45, .45);
+      T.llx -= incline * .35;
+      T.rlx -= incline * .35;
+      T.lkx += Math.max(0, cross) * .44;
+      T.rkx += Math.max(0, -cross) * .44;
+      T.hz += cross * .12;
+    }
+    if (md === 'hang' || md === 'climb') {
+      const rung = md === 'climb' && Math.abs(s.climbRate ?? 0) > .1 ? Math.sin(tt * 11) : 0;
+      Object.assign(T, { y: .35, hx: -.04, hd: -.17, hz: rung * .05, ty: -rung * .12,
+        lsx: -2.84 + rung * .29, lex: -.28, lsz: .18, rsx: -2.84 - rung * .29, rex: -.28, rsz: -.18,
+        llx: -.23 + rung * .21, rlx: -.23 - rung * .21, lkx: .48, rkx: .48 });
+    }
+    m.phone.visible = Boolean(s.phone);
+    if (s.phone) {
+      Object.assign(T, { y: 0.36, hx: 0.04, hd: 0.37, headYaw: -0.16, hz: 0,
+        rsx: -0.66, rsz: 0.24, rex: -1.18, lsx: -0.07, lsz: 0.13, lex: -0.14,
+        llx: 0, rlx: 0, lkx: 0.06, rkx: 0.09, ty: -0.17, rt: 0, rollPitch: 0 });
+    }
+    // Relax the arms of the new mesh's A-pose while leaving wide parkour poses intact.
+    if (md === 'free' && !s.air && !s.phone) {
+      T.lsz -= .31;
+      T.rsz += .31;
+    }
   }
   const ap = (o, p, v) => {
     o.rotation[p] += (v - o.rotation[p]) * k;
@@ -286,6 +331,7 @@ export function animRig(m, s, rdt) {
   ap(m.torso, 'x', T.hx);
   ap(m.torso, 'y', T.ty);
   ap(m.head, 'x', T.hd);
+  ap(m.head, 'z', T.headRoll ?? 0);
   ap(m.sL, 'x', T.lsx);
   ap(m.sL, 'z', T.lsz);
   ap(m.eL, 'x', T.lex);
@@ -296,7 +342,13 @@ export function animRig(m, s, rdt) {
   ap(m.knL, 'x', T.lkx);
   ap(m.hpR, 'x', T.rlx);
   ap(m.knR, 'x', T.rkx);
-  if (m.hero) heroStretch(m, T, k);
+  if (m.hero) {
+    m.hips.rotation.x = T.rollPitch ?? lerpAngle(m.hips.rotation.x, 0, k);
+    ap(m.head, 'y', T.headYaw ?? 0);
+    ap(m.hpL, 'z', T.llz ?? 0);
+    ap(m.hpR, 'z', T.rlz ?? 0);
+    heroStretch(m, T, k);
+  }
   m.root.rotation.y = s.spin || 0;
   m.root.rotation.z += ((s.lean || 0) - m.root.rotation.z) * (1 - Math.exp(-12 * rdt));
   if (s.air) {
@@ -309,7 +361,7 @@ export function animRig(m, s, rdt) {
   m.sq += ((s.air ? 1 + clamp(s.vy * 0.008, -0.1, 0.16) : 1) - m.sq) * (1 - Math.exp(-13 * rdt));
   m.root.scale.set(1 / Math.sqrt(m.sq), m.sq, 1 / Math.sqrt(m.sq));
   if (m.tail) m.tail.rotation.x = clamp(0.15 + s.spd * 0.04, 0, 1.1) + Math.sin(tt * 9) * 0.12 * run;
-  if (m.sw) trailStep(m, !!s.trail, s.col || [0.3, 0.75, 1]);
+  if (m.sw) trailStep(m, !!s.trail && s.at?.id !== 'slide-kick', s.col || [0.3, 0.75, 1]);
 }
 const HERO_SC = 1.7;
 const HY = 0.36;
@@ -320,12 +372,13 @@ let cast;
 export function prepareCast() {
   if (cast) return cast;
   const loader = new GLTFLoader();
-  cast = Promise.all([loader.loadAsync(castUrl), loader.loadAsync(heroUrl)])
-    .then(([ensemble, original]) => {
-      const actors = new Map(ensemble.scene.children.map((actor) => [actor.name, actor]));
-      const hero = original.scene.getObjectByName('ChicoRig');
-      if (!hero) throw new Error('Modelo original do Chico sem esqueleto.');
-      actors.set('chico', hero);
+  cast = Promise.all([loader.loadAsync(castUrl), loader.loadAsync(heroUrl), loader.loadAsync(civiliansUrl), loader.loadAsync(leviUrl)])
+    .then(([ensemble, model, civilians, levi]) => {
+      const actors = new Map([...ensemble.scene.children, ...civilians.scene.children].map((actor) => [actor.name, actor]));
+      const source = model.scene.getObjectByProperty('isMesh', true);
+      if (!source) throw new Error('Malha ChicoNerd ausente no modelo em assets.');
+      actors.set('chico', bindChicoNerd(source));
+      actors.set('levi', bindLevi(levi.scene.getObjectByProperty('isMesh', true)));
       for (const kind of hoodedKinds) actors.set(kind, createHoodedSource(kind));
       for (const root of actors.values()) {
         root.traverse((object) => {
@@ -369,6 +422,20 @@ export function createCastRig(assets, kind, scale = HERO_SC, scene = null) {
   g.scale.setScalar(hooded ? scale * 0.35 : scale);
   if (scene) scene.add(g);
   const hero = kind === 'chico';
+  let phone;
+  if (hero) {
+    head.scale.setScalar(0.91);
+    phone = new THREE.Mesh(new THREE.BoxGeometry(0.066, 0.105, 0.021),
+      new THREE.MeshStandardMaterial({ color: 0x252638, roughness: 0.88 }));
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.053, 0.075),
+      new THREE.MeshBasicMaterial({ color: 0xa2dfba }));
+    screen.position.set(0, 0.008, 0.011);
+    phone.add(screen);
+    phone.position.set(-0.016, -0.037, 0.038);
+    phone.rotation.x = 0.42;
+    phone.visible = false;
+    hdR.add(phone);
+  }
   const tr = hero && scene ? mkTrail(scene) : null;
   return {
     g,
@@ -386,6 +453,7 @@ export function createCastRig(assets, kind, scale = HERO_SC, scene = null) {
     knR,
     hdL,
     hdR,
+    phone,
     tail: tail ?? null,
     sw: tr ? hdR : null,
     tr,
@@ -463,8 +531,10 @@ const HK = [
     'rsz',
     'rex',
     'llx',
+    'llz',
     'lkx',
     'rlx',
+    'rlz',
     'rkx',
     'lst',
     'rst',
@@ -507,8 +577,10 @@ const HK = [
     rsz: 0,
     rex: 0,
     llx: 0,
+    llz: 0,
     lkx: 0,
     rlx: 0,
+    rlz: 0,
     rkx: 0,
     lst: 1,
     rst: 1,
@@ -529,15 +601,15 @@ function hMir(A) {
 }
 const HG0 = {
   hx: [-0.02, 0.34, 0.3],
-  ty: [-0.5, 0.5, 0.45],
-  rt: [-0.3, 0.32, 0.28],
+  ty: [-0.59, 0.65, 0.43],
+  rt: [-0.38, 0.43, 0.24],
   hz: [0.05, -0.04, -0.03],
   y: [-0.04, -0.05, -0.04],
   hd: [0, -0.12, -0.1],
-  rsx: [0.75, -1.48, -1.42],
+  rsx: [0.59, -1.57, -1.36],
   rex: [-1.8, -0.05, -0.1],
   rsz: [-0.15, 0.12, 0.1],
-  rst: [1, 1.9, 1.75],
+  rst: [1, 1.82, 1.42],
   lsx: [-0.8, -0.75, -0.75],
   lex: [-1.5, -1.5, -1.5],
   lsz: [0.15, 0.2, 0.2],
@@ -618,6 +690,26 @@ const HG = [
     rlx: [0.5, 0.9, 0.9],
     lkx: [0.5, 0.4, 0.4],
     rkx: [0.5, 0.4, 0.4],
+  },
+  HSWEEP = {
+    y: [-0.085, -0.074, -0.055],
+    hx: [0.12, -0.34, -0.19],
+    hz: [-0.16, 0.22, 0.1],
+    rt: [-0.42, 0.46, 0.3],
+    ty: [0.4, -0.32, -0.1],
+    hd: [-0.12, 0.11, 0.02],
+    lsx: [-0.8, 0.45, 0],
+    rsx: [0.16, -0.94, -0.62],
+    lsz: [0.42, 0.87, 0.46],
+    rsz: [-0.74, -0.3, -0.24],
+    lex: [-1.21, -0.47, -0.65],
+    rex: [-0.45, -1.07, -0.85],
+    llx: [-0.83, -1.46, -0.8],
+    llz: [0.29, 0.38, 0.13],
+    lkx: [0.92, 0.08, 0.85],
+    rlx: [-0.36, -0.29, -0.51],
+    rlz: [-0.24, -0.21, -0.16],
+    rkx: [1.53, 1.65, 1.12],
   };
 function hFrom(m) {
   return {
@@ -634,8 +726,10 @@ function hFrom(m) {
     rsz: m.sR.rotation.z,
     rex: m.eR.rotation.x,
     llx: m.hpL.rotation.x,
+    llz: m.hpL.rotation.z,
     lkx: m.knL.rotation.x,
     rlx: m.hpR.rotation.x,
+    rlz: m.hpR.rotation.z,
     rkx: m.knR.rotation.x,
     lst: m.sL.scale.y,
     rst: m.sR.scale.y,
@@ -649,7 +743,7 @@ function heroAtk(m, T, s) {
   if (m.pt === undefined || t < m.pt - 0.0005 || m.pa !== a) m.from = hFrom(m);
   m.pt = t;
   m.pa = a;
-  let A = a.launch ? HLN : a.slam ? HSL : HG[Math.min(s.step || 0, 3)];
+  let A = a.launch ? HLN : a.slam ? HSL : a.id === 'slide-kick' ? HSWEEP : HG[Math.min(s.step || 0, 3)];
   if (s.air && !a.launch && !a.slam) {
     A = Object.assign({}, A, { y: [0, 0, 0] });
     if ((s.step || 0) !== 2)

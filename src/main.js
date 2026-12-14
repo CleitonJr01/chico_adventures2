@@ -1,35 +1,60 @@
 import './ui/style.css';
+import './ui/settings.css';
+import './ui/arena-deck.css';
+import './ui/origens.css';
+import './ui/urban-menu.css';
 import { RetroRenderer } from './engine/retro-renderer';
 import { retroDefaults } from './engine/retro-config';
-import { chapterById } from './game/campaign';
-import { readCheckpoint } from './game/progress';
+import { chapterById, chapters, cityChapter } from './game/campaign';
+import { readArenaCheckpoint, readCheckpoint, readCityCheckpoint, readPrologueCompleted, savePrologueCompleted } from './game/progress';
 import { createAudio } from './game/audio';
 import { createControls } from './game/controls';
+import { fieldSupplyInfo } from './game/field-supply-layout';
 import { createSettings } from './game/settings';
 import { createHud } from './ui/hud';
 import { createMenu } from './ui/menu';
+import { createArenaPanel } from './ui/arena-panel';
+import { createPhone } from './ui/phone';
 
 const controls = createControls();
 const audio = createAudio();
 const settings = createSettings();
 const hud = createHud(settings.values);
-const menu = createMenu({ controls, audio, settings, applySettings, dispatch });
+const arenaPanel = createArenaPanel();
+const menu = createMenu({
+  controls, audio, settings, applySettings, dispatch,
+  onPanel(panel) {
+    arena?.present(panel === 'exit-game' ? 'off' : 'tour');
+    if (panel === 'exit-game') audio.suspend();
+  },
+});
+const phone = createPhone({
+  menu, audio, dispatch, motion: () => settings.values.motion,
+  save: () => {
+    if (!arena.save()) return null;
+    audio.play('checkpoint');
+    return currentMode === 'arena' ? 'Arena salva no início da onda atual.'
+      : currentMode === 'city' ? 'Exploração salva no último ponto seguro.' : 'Rota salva no último ponto seguro.';
+  },
+});
+const cityClock = { seconds: 0 };
 let arena,
   renderer,
   playing = false,
-  hadPointerLock = false,
   currentMode,
   inputUpListener,
   createArena,
-  loadingStage = false;
+  loadingStage = false,
+  lastArenaMap = 'sinal';
 let lastCRT = settings.values.crt || retroDefaults.crt;
+let prologueCompleted = readPrologueCompleted();
+let prologueDestination = 'city';
 
-function lockMouse() {
-  try {
-    renderer.canvas.requestPointerLock()?.catch(() => {});
-  } catch {
-    /* As setas permitem usar a câmera sem captura do mouse. */
-  }
+function stageFade() {
+  if (settings.values.motion <= 0.1) return;
+  const fade = document.getElementById('game-fade');
+  fade.dataset.fading = '';
+  setTimeout(() => { delete fade.dataset.fading; }, 460);
 }
 
 function applySettings() {
@@ -41,19 +66,15 @@ function applySettings() {
   arena?.resize();
 }
 
-async function play(mode, mouse = true, requestedChapter) {
+async function play(mode, requestedChapter, seed, savedArena) {
   if (!arena || playing || loadingStage) return;
   controls.clear();
-  const chapter = chapterById(
-    mode === 'arena'
-      ? 'sinal'
-      : mode === 'continue-route'
-        ? readCheckpoint()?.chapter
-        : (requestedChapter ?? arena.chapter),
-  );
+  const cityMode = mode ? ['city','continue-city','prologue'].includes(mode) : arena.isCity;
+  const chapter = cityMode ? cityChapter :
+    chapterById(mode === 'continue-route' ? readCheckpoint()?.chapter : requestedChapter ?? arena.chapter);
   audio.ensure();
-  if (mouse) lockMouse();
-  if (chapter.id !== arena.chapter) {
+  phone.hide();
+  if (chapter.id !== arena.chapter || cityMode !== arena.isCity) {
     loadingStage = true;
     menu.hide();
     hud.progress(35, 'Entrando em ' + chapter.name);
@@ -64,8 +85,7 @@ async function play(mode, mouse = true, requestedChapter) {
     } catch (error) {
       console.error(error);
       hud.finishLoading();
-      if (document.pointerLockElement === renderer.canvas) document.exitPointerLock();
-      menu.show(false, arena.records, arena.hasCheckpoint);
+      showMainMenu();
       menu.error('Falha ao carregar ' + chapter.name + '. Tente novamente.');
       return;
     } finally {
@@ -73,11 +93,13 @@ async function play(mode, mouse = true, requestedChapter) {
     }
     hud.finishLoading();
   }
-  currentMode = mode === 'continue-route' ? 'route' : mode || currentMode;
+  currentMode = mode === 'continue-route' ? 'route' : mode === 'continue-city' ? 'city' : mode || currentMode;
+  if (mode === 'arena') lastArenaMap = chapter.id;
   playing = true;
   menu.hide();
   hud.playing(true);
-  arena.play(mode);
+  arena.play(mode, seed, savedArena);
+  if (mode) stageFade();
   audio.play('start');
 }
 
@@ -86,27 +108,80 @@ function leavePlay() {
   controls.clear();
   inputUpListener?.();
   hud.playing(false);
-  if (document.pointerLockElement === renderer.canvas) document.exitPointerLock();
 }
 
 function pause() {
-  if (!playing) return;
+  if (!playing || arena.cinematic) return;
   leavePlay();
   arena.pause();
-  menu.show(true, arena.records, arena.hasCheckpoint);
+  showPhone();
   audio.play('back');
 }
 
-let fromPad = false;
-function dispatch(action, chapter) {
-  if (action === 'route' || action === 'arena' || action === 'continue-route')
-    play(action, !fromPad, chapter);
-  else if (action === 'next') play('route', !fromPad, chapter);
-  else if (action === 'resume') play(undefined, !fromPad);
-  else if (action === 'restart') play(currentMode, !fromPad, arena.chapter);
+function showPhone() {
+  phone.show({ arena: currentMode === 'arena', cards: arena.activeCards, period: arena.period });
+}
+
+function showMainMenu() {
+  arena.present('tour');
+  menu.show(arena.records, arena.hasCheckpoint, Boolean(readArenaCheckpoint()), Boolean(readCityCheckpoint()));
+}
+
+async function returnToMainMenu() {
+  if (loadingStage) return;
+  if (!arena.isCity) {
+    loadingStage = true;
+    menu.hide();
+    hud.progress(35, 'Voltando a Itabuna City');
+    try {
+      const fresh = await buildStage(cityChapter);
+      arena.dispose();
+      arena = fresh;
+    } catch (error) {
+      console.error(error);
+      showMainMenu();
+      menu.error('Falha ao carregar Itabuna City.');
+      return;
+    } finally {
+      loadingStage = false;
+      hud.finishLoading();
+    }
+  }
+  showMainMenu();
+}
+
+function openArenaMap(fromPause) {
+  if (loadingStage || arenaPanel.active) return;
+  menu.hide();
+  phone.hide();
+  arenaPanel.map(
+    chapters,
+    (id) => play('arena', id),
+    () => fromPause ? showPhone() : showMainMenu(),
+    fromPause ? arena.chapter : lastArenaMap,
+  );
+}
+
+function dispatch(action, chapter, seed) {
+  if (action === 'arena' || action === 'arena-map') openArenaMap(action === 'arena-map');
+  else if (action === 'prologue' || (!prologueCompleted && (action === 'city' || (action === 'route' && chapter === 'sinal')))) {
+    prologueDestination = action === 'route' ? 'route' : 'city';
+    play('prologue');
+  } else if (action === 'city' || action === 'continue-city') play(action);
+  else if (action === 'continue-arena') {
+    const saved = readArenaCheckpoint();
+    if (saved) play('arena', saved.chapter, saved.seed, saved);
+  }
+  else if (action === 'route' || action === 'continue-route' || action === 'retry-arena')
+    play(action === 'retry-arena' ? 'arena' : action, chapter, seed);
+  else if (action === 'next') play('route', chapter);
+  else if (action === 'resume') play();
+  else if (action === 'restart') play(currentMode, arena.chapter);
   else if (action === 'menu') {
+    phone.hide();
+    phone.stopRadio();
     audio.mode('menu');
-    menu.show(false, arena.records, arena.hasCheckpoint);
+    returnToMainMenu();
   }
 }
 
@@ -131,13 +206,38 @@ function toggleEffect(code) {
 
 function attachInput() {
   const keys = new Set();
-  let mouseHeavy = false;
+  const canvas = renderer.canvas;
+  let mouseOrbit = false;
+  let orbitCaptured = false;
+  document.getElementById('escape-input').addEventListener('click', () => arena.advanceEscape());
+
+  function stopMouseOrbit() {
+    if (mouseOrbit) arena.setMouseOrbit(false);
+    mouseOrbit = orbitCaptured = false;
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+  }
+
+  function syncPointerLock() {
+    if (document.pointerLockElement === canvas) {
+      if (mouseOrbit) orbitCaptured = true;
+      else document.exitPointerLock();
+    } else if (orbitCaptured) stopMouseOrbit();
+  }
+
   inputUpListener = () => {
     keys.clear();
-    mouseHeavy = false;
+    stopMouseOrbit();
   };
   addEventListener('keydown', (event) => {
     if (!playing || event.defaultPrevented || event.repeat) return;
+    if (hud.dialogActive) {
+      if (event.code === 'Tab' || (['Enter','Space'].includes(event.code) && event.target.matches?.('#npc-dialog button'))) return;
+      if (event.code === 'Escape') hud.dismissDialog();
+      else if (event.code === controls.code('interact')) { if (!hud.buy()) hud.advanceDialog(); }
+      else if (event.code === 'Enter') hud.advanceDialog();
+      event.preventDefault();
+      return;
+    }
     if (event.code === 'Escape') {
       event.preventDefault();
       pause();
@@ -153,12 +253,13 @@ function attachInput() {
       keys.add(action);
       event.preventDefault();
       arena.press(action);
+      if (hud.dialogActive) inputUpListener();
     }
   });
   addEventListener('keyup', (event) => {
     const action = controls.release(event.code);
     keys.delete(action);
-    if (playing && action && (action !== 'heavy' || !mouseHeavy)) arena.release(action);
+    if (playing && action) arena.release(action);
   });
   addEventListener('blur', () => {
     if (playing) pause();
@@ -170,32 +271,34 @@ function attachInput() {
     if (document.hidden) pause();
   });
 
-  renderer.canvas.addEventListener('mousedown', (event) => {
-    if (!playing || (event.button !== 0 && event.button !== 2)) return;
+  canvas.addEventListener('mousedown', (event) => {
+    if (!playing || hud.dialogActive || arena.cinematic || (event.button !== 0 && event.button !== 2)) return;
     event.preventDefault();
-    if (event.button === 2) {
-      mouseHeavy = true;
-      if (!keys.has('heavy')) arena.press('heavy');
-    } else {
-      if (!hadPointerLock) lockMouse();
+    if (event.button === 0) {
       arena.press('atk');
+      return;
+    }
+    if (mouseOrbit) return;
+    mouseOrbit = true;
+    arena.setMouseOrbit(true);
+    try {
+      canvas.requestPointerLock()?.then(syncPointerLock, () => {});
+    } catch {
+      // Uncaptured mouse movement still works while dragging in the viewport.
     }
   });
   addEventListener('mouseup', (event) => {
-    if (!mouseHeavy || event.button !== 2) return;
-    mouseHeavy = false;
-    if (playing && !keys.has('heavy')) arena.release('heavy');
+    if (event.button === 2 && mouseOrbit) stopMouseOrbit();
   }, true);
   addEventListener('contextmenu', (event) => {
     if (playing) event.preventDefault();
   }, true);
-  document.addEventListener('pointerlockchange', () => {
-    const locked = document.pointerLockElement === renderer.canvas;
-    if (hadPointerLock && !locked && playing) pause();
-    hadPointerLock = locked;
-  });
+  document.addEventListener('pointerlockchange', syncPointerLock);
   addEventListener('mousemove', (event) => {
-    if (playing && hadPointerLock) arena.look(event.movementX, event.movementY);
+    if (!mouseOrbit) return;
+    if (!(event.buttons & 2) || (orbitCaptured && document.pointerLockElement !== canvas) || !playing || hud.dialogActive || arena.cinematic)
+      stopMouseOrbit();
+    else arena.look(event.movementX, event.movementY);
   });
 
   const buttons = {
@@ -209,6 +312,9 @@ function attachInput() {
     11: 'interact',
     7: 'slide',
     8: 'swap',
+    10: 'trick',
+    12: 'cycle-item',
+    13: 'item',
   };
   const active = new Set();
   let lastPadTime = 0;
@@ -218,9 +324,10 @@ function attachInput() {
     const dt = Math.min(34, now - lastPadTime);
     lastPadTime = now;
     const pad = Array.from(navigator.getGamepads?.() ?? []).find((device) => device?.mapping === 'standard');
+    audio.setGamepad(pad, settings.values.vibration);
     if (!pad) {
       for (const [index, action] of Object.entries(buttons)) {
-        if (playing && active.has(Number(index)) && !keys.has(action) && (action !== 'heavy' || !mouseHeavy))
+        if (playing && active.has(Number(index)) && !keys.has(action))
           arena.release(action);
       }
       active.clear();
@@ -229,26 +336,36 @@ function attachInput() {
       const next = new Set(pad.buttons.flatMap((button, index) => (button.pressed ? [index] : [])));
       const pushed = (index) => next.has(index) && !active.has(index);
       if (playing) {
-        if (pushed(9)) pause();
+        if (hud.dialogActive) {
+          if (pushed(1) || pushed(9)) hud.dismissDialog();
+          else if (pushed(2)) hud.buy();
+          else if (pushed(0) || pushed(11)) hud.advanceDialog();
+        } else if (pushed(9)) pause();
         else {
           controls.gamepad(filter(pad.axes[0] ?? 0), -filter(pad.axes[1] ?? 0));
           arena.look(filter(pad.axes[2] ?? 0) * dt * 1.15, filter(pad.axes[3] ?? 0) * dt * 0.85);
           for (const [index, action] of Object.entries(buttons)) {
             const i = Number(index);
-            if (pushed(i)) arena.press(action);
-            else if (active.has(i) && !next.has(i) && !keys.has(action) && (action !== 'heavy' || !mouseHeavy))
+            if (pushed(i)) {
+              arena.press(action);
+              if (hud.dialogActive) {
+                inputUpListener();
+                break;
+              }
+            }
+            else if (active.has(i) && !next.has(i) && !keys.has(action))
               arena.release(action);
           }
         }
       } else {
-        fromPad = true;
-        if (pushed(12)) menu.pad('up');
-        if (pushed(13)) menu.pad('down');
-        if (pushed(14)) menu.pad('previous-chapter');
-        if (pushed(15)) menu.pad('next-chapter');
-        if (pushed(0)) menu.pad('confirm');
-        if (pushed(1)) menu.pad('back');
-        fromPad = false;
+        const panel = arenaPanel.active ? arenaPanel : phone.active ? phone : menu;
+        if (pushed(12)) panel.pad('up');
+        if (pushed(13)) panel.pad('down');
+        if (pushed(14)) panel.pad(panel === menu ? 'previous-chapter' : 'left');
+        if (pushed(15)) panel.pad(panel === menu ? 'next-chapter' : 'right');
+        if (pushed(0)) panel.pad('confirm');
+        if (pushed(1)) panel.pad('back');
+        if (pushed(9) && panel === phone) dispatch('resume');
       }
       active.clear();
       for (const i of next) active.add(i);
@@ -265,10 +382,47 @@ function buildStage(chapter) {
     audio,
     hud,
     renderer,
+    cityClock,
     settings: settings.values,
+    onPrologueScene() {
+      controls.clear();
+      inputUpListener?.();
+    },
+    async onPrologueComplete(lines) {
+      prologueCompleted = true;
+      savePrologueCompleted();
+      controls.clear();
+      inputUpListener?.();
+      leavePlay();
+      arena.pause();
+      await play(prologueDestination, 'sinal');
+      if (playing) {
+        if (currentMode === 'city' && !readCityCheckpoint()) arena.save();
+        arena.prologueCall(lines);
+      }
+    },
     onResult(result) {
       leavePlay();
       menu.result(result);
+    },
+    onReward(reward) {
+      playing = false;
+      controls.clear();
+      inputUpListener?.();
+      function confirm(id) {
+        if (!arena.chooseReward(id)) {
+          arenaPanel.reward(reward, confirm);
+          return;
+        }
+        playing = true;
+      }
+      arenaPanel.reward(reward, confirm);
+    },
+    onItems(items, selected) {
+      const name = fieldSupplyInfo[items[selected]]?.name;
+      const label = name ? `${name} · ${selected + 1}/${items.length}` : null;
+      const key = (action) => controls.code(action).replace(/^(Key|Digit)/, '');
+      arenaPanel.item(label, key('item'), items.length > 1 ? key('cycle-item') : null);
     },
   });
 }
@@ -282,18 +436,18 @@ async function boot() {
     hud.error('O jogo precisa de um navegador com WebGL 2 e aceleração gráfica.');
     return;
   }
-  renderer.canvas.setAttribute('aria-label', 'Distrito do Sinal em 3D');
+  renderer.canvas.setAttribute('aria-label', 'Chico Origens em 3D');
   document.body.prepend(renderer.canvas);
   applySettings();
 
   try {
-    hud.progress(35, 'Carregando o Chico e a física');
+    hud.progress(35, 'Carregando ChicoNerd e a cidade');
     ({ createArena } = await import('./game/arena'));
-    arena = await buildStage(chapterById('sinal'));
+    arena = await buildStage(cityChapter);
     audio.mode('menu');
     attachInput();
     hud.finishLoading();
-    menu.show(false, arena.records, arena.hasCheckpoint);
+    showMainMenu();
   } catch (error) {
     console.error(error);
     hud.error('Falha ao carregar o distrito. Recarregue a página para tentar novamente.');

@@ -8,6 +8,7 @@ import { sinalExpansion } from './sinal-expanded';
 import { metroExpansion } from './metros-expanded';
 import { feiraExpansion } from './feira-expanded';
 import { pracaExpansion } from './praca-expanded';
+import { cityGuide, createPlannedCity } from './planned-city';
 
 export type Point = readonly [number, number, number];
 export interface Guide {
@@ -271,7 +272,7 @@ const baseChapters: readonly [Chapter, Chapter, Chapter, Chapter] = [
     objectives: [
       visit(
         'Entre na fundição',
-        'Siga para a fundição ou contorne os galpões por trás, à direita, até a rampa do cais.',
+        'Corra, deslize e pule para manter o embalo. A rampa do cais fica atrás dos galpões, à direita.',
         checkpoints.depot,
       ),
       visit(
@@ -286,7 +287,7 @@ const baseChapters: readonly [Chapter, Chapter, Chapter, Chapter] = [
       ),
       fight(
         'Limpe o pátio de expedição',
-        'Esquive da investida, quebre a guarda e pressione o atirador.',
+        'Esquive no último instante e revide. Um ataque leve durante o deslize vira uma rasteira.',
         checkpoints.yard,
         [mob('pursuer', -5.4, -12.3), mob('guard', 0, -15.2), mob('gunner', 5.7, -15.5)],
       ),
@@ -525,6 +526,23 @@ export const chapters: readonly Chapter[] = [
   extendChapter(baseChapters[2], feiraExpansion),
   extendChapter(baseChapters[3], pracaExpansion),
 ];
+
+export const cityChapter: Chapter = {
+  ...chapters[0],
+  name: 'Itabuna City',
+  subtitle: 'Exploração urbana',
+  art: undefined,
+  layout: createPlannedCity(),
+  objectives: [],
+  secret: [0, -8, 0],
+  guide: {
+    ...chapters[0].guide,
+    point: cityGuide,
+    request: 'As duas avenidas se cruzam logo ali. Quer ver a cidade do alto? Tem uma escada de serviço na face sul da Rua da Rádio.',
+    reminder: 'Procure as escadas de metal nas fachadas. Os cabos dourados ligam duas coberturas.',
+    answer: 'Da próxima vez, cruza o vale das ruas pelos telhados. Muda tudo dali de cima.',
+  },
+};
 
 export function chapterById(id: string | undefined) {
   return chapters.find((chapter) => chapter.id === id) ?? chapters[0];

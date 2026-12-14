@@ -2,6 +2,7 @@ import RAPIER from '@dimforge/rapier3d';
 import { Vector3 } from 'three';
 import { FIXED_STEP } from '../engine/frame-loop';
 import type { ArenaLayout, JumpPad, Platform } from './arena-layout';
+import { movement } from './movement';
 
 const TERRAIN = 0x0001;
 const CHARACTER = 0x0002;
@@ -11,7 +12,6 @@ const characterGroups = (CHARACTER << 16) | TERRAIN;
 const triggerGroups = (TRIGGER << 16) | CHARACTER;
 const sensorQueryGroups = (CHARACTER << 16) | TRIGGER;
 const UPRIGHT = { x: 0, y: 0, z: 0, w: 1 };
-const GRAVITY = 38;
 const SKIN = 0.02;
 export const JUMP_PAD_RADIUS = 1.25;
 
@@ -20,19 +20,23 @@ export interface ActorBody {
   vel: Vector3;
   r: number;
   grounded: boolean;
+  groundNormal?: Vector3;
   wb: Platform | null;
   wk: Vector3 | null;
   wn: Vector3 | null;
 }
 
 export function createPhysics(layout: ArenaLayout) {
-  const world = new RAPIER.World({ x: 0, y: -GRAVITY, z: 0 });
+  const world = new RAPIER.World({ x: 0, y: -movement.gravity, z: 0 });
   world.timestep = FIXED_STEP;
   const controller = world.createCharacterController(SKIN);
+  controller.enableAutostep(.48, .24, false);
+  controller.enableSnapToGround(.22);
   const walls = new Map<number, Platform>();
   const pads = new Map<number, JumpPad>();
   const characters = new WeakMap<ActorBody, { collider: RAPIER.Collider; halfHeight: number }>();
   const cameraProbe = new RAPIER.Ball(0.28);
+  const standingProbe = new RAPIER.Capsule(.39, .43);
   const origin = new Vector3();
   const delta = new Vector3();
   const normal = new Vector3();
@@ -101,13 +105,32 @@ export function createPhysics(layout: ArenaLayout) {
     characters.set(body, { collider, halfHeight });
   }
 
+  function solidBox(size: readonly [number, number, number]) {
+    const [width, height, length] = size;
+    const collider = world.createCollider(RAPIER.ColliderDesc.cuboid(width / 2, height / 2, length / 2)
+      .setCollisionGroups(terrainGroups).setEnabled(false));
+    let active = false;
+    return {
+      set(position: Vector3, yaw = 0, enabled = true) {
+        if (active !== enabled) {
+          active = enabled;
+          collider.setEnabled(active);
+        }
+        if (!active) return;
+        const halfYaw = yaw * 0.5;
+        collider.setTranslation({ x: position.x, y: position.y + height / 2, z: position.z });
+        collider.setRotation({ x: 0, y: Math.sin(halfYaw), z: 0, w: Math.cos(halfYaw) });
+      },
+    };
+  }
+
   function move(body: ActorBody, dt: number, gravityScale: number) {
     const character = characters.get(body);
     if (!character) throw new Error('Corpo do personagem precisa ser registrado.');
     const { collider, halfHeight } = character;
     origin.set(body.pos.x, body.pos.y + halfHeight + SKIN, body.pos.z);
     collider.setTranslation(origin);
-    body.vel.y -= GRAVITY * gravityScale * dt;
+    body.vel.y -= movement.gravity * gravityScale * dt;
     delta.copy(body.vel).multiplyScalar(dt);
     controller.computeColliderMovement(
       collider,
@@ -121,11 +144,14 @@ export function createPhysics(layout: ArenaLayout) {
     body.pos.z += actual.z;
     body.grounded = controller.computedGrounded() && body.vel.y <= 0;
     body.wn = body.wk = body.wb = null;
+    body.groundNormal?.set(0, 1, 0);
 
     for (let index = 0; index < controller.numComputedCollisions(); index++) {
       const contact = controller.computedCollision(index);
       if (!contact) continue;
       const outward = contact.normal1;
+      if (body.grounded && outward.y > .58 && outward.y < .999)
+        body.groundNormal?.set(outward.x, outward.y, outward.z);
       if (outward.y < -0.6 && body.vel.y > 0) body.vel.y = 0;
       if (Math.abs(outward.y) > 0.48 || !contact.collider) continue;
       const platform = walls.get(contact.collider.handle);
@@ -137,10 +163,16 @@ export function createPhysics(layout: ArenaLayout) {
     }
     if (body.grounded) body.vel.y = 0;
 
-    const distance = Math.hypot(body.pos.x, body.pos.z);
-    if (distance > layout.radius) {
-      body.pos.x *= layout.radius / distance;
-      body.pos.z *= layout.radius / distance;
+    if (layout.cityPlan) {
+      const { minX, maxX, minZ, maxZ } = layout.cityPlan.bounds;
+      body.pos.x = Math.max(minX, Math.min(maxX, body.pos.x));
+      body.pos.z = Math.max(minZ, Math.min(maxZ, body.pos.z));
+    } else {
+      const distance = Math.hypot(body.pos.x, body.pos.z);
+      if (distance > layout.radius) {
+        body.pos.x *= layout.radius / distance;
+        body.pos.z *= layout.radius / distance;
+      }
     }
   }
 
@@ -187,12 +219,29 @@ export function createPhysics(layout: ArenaLayout) {
     return contact ? (surfaces.get(contact.collider.handle) ?? 'concreto') : 'concreto';
   }
 
+  function freeToStand(position: Vector3) {
+    origin.copy(position).y += .88;
+    return !world.intersectionWithShape(origin, UPRIGHT, standingProbe, solidOnly, characterGroups);
+  }
+
+  function wallAt(position: Vector3, heading: Vector3, reach: number, height = .88) {
+    origin.copy(position).y += height;
+    delta.copy(heading);
+    const hit = world.castRayAndGetNormal(ray, reach, false, solidOnly, characterGroups);
+    const platform = hit && walls.get(hit.collider.handle);
+    if (!platform || !hit || Math.abs(hit.normal.y) > .2) return null;
+    return { platform, normal: new Vector3(hit.normal.x, 0, hit.normal.z).normalize() };
+  }
+
   return {
     register,
+    solidBox,
     move,
     cameraFraction,
     jumpPadAt,
     groundSurface,
+    freeToStand,
+    wallAt,
     unobstructed: (from: Vector3, to: Vector3, height = 0) => !cast(from, to, height),
     step: () => world.step(),
     dispose() {

@@ -24,7 +24,8 @@ export function createParkourInteractions({ chapter, scene, player, launch, cont
   const dashColor = new THREE.MeshBasicMaterial({ color: 0x89ffd1 });
   const eggColor = new THREE.MeshBasicMaterial({ color: 0xf2b856 });
 
-  const items = (parkourItems[chapter.id] ?? []).map((item, index) => {
+  const city = chapter.layout.cityPlan;
+  const items = (city?.parkourItems ?? parkourItems[chapter.id] ?? []).map((item, index) => {
     const group = new THREE.Group();
     group.position.fromArray(item.at);
     let display;
@@ -44,7 +45,7 @@ export function createParkourInteractions({ chapter, scene, player, launch, cont
       group.add(display);
     }
     scene.add(group);
-    return { ...item, key: chapter.id + '/' + item.kind + '/' + index, group, display, recharge: 0 };
+    return { ...item, key: (city ? 'itabuna' : chapter.id) + '/' + item.kind + '/' + index, group, display, recharge: 0 };
   });
 
   function reachable(item) {
@@ -94,7 +95,7 @@ export function createParkourInteractions({ chapter, scene, player, launch, cont
         } catch {}
         style.award('easter-' + item.key, 95);
         audio.cue('secret');
-        hud.dialog(item.title, 'Achado do bairro', item.text);
+        hud.dialog([{ speaker: item.title, role: 'Achado do bairro', text: item.text }]);
       }
       return true;
     },

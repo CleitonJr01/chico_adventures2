@@ -1,4 +1,4 @@
-# Chico Adventures 2 · Distrito do Sinal
+# Chico Origens · Distrito do Sinal
 
 ## Diagnóstico antes da implementação
 

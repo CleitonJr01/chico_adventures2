@@ -54,7 +54,7 @@ const sectorPacks = [
     ['beetle', 'pursuer', 'gunner', 'gecko'],
     [
       [-36, 59, 3.2],
-      [-22, 53],
+      [-23, 53],
       [0, 57],
       [-29, 76],
     ],

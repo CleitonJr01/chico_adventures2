@@ -1,10 +1,11 @@
-"""Render the Chico Adventures 2 score. Run with Python 3 and FFmpeg."""
+"""Render the Chico Origens score. Run with Python 3 and FFmpeg."""
 
 from array import array
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from functools import lru_cache
 from math import cos, exp, pi, sin, sqrt, tanh
+from os import environ
 from pathlib import Path
 from random import Random
 from subprocess import run
@@ -15,6 +16,7 @@ import wave
 RATE = 32000
 TAU = 2 * pi
 ROOT = Path(__file__).resolve().parents[1] / 'src/assets/sound/score'
+COMPRESSOR = environ.get('CHICO_SC4_PLUGIN')
 
 
 @dataclass(frozen=True)
@@ -99,6 +101,29 @@ SONGS = (
           ((0, 75, 4), (6, 71, 2), (10, 66, 2.5), (14, 63, 2)),
           ((0, 70, 3), (5, 68, 2), (9, 65, 2.5), (13, 62, 2))),
          'brass', 'organ', 'grit', 'heavy'),
+    Song('rua', 132, .18,
+         ((38, 53, 57, 60, 64), (41, 52, 55, 57, 60), (43, 53, 58, 62, 65), (33, 55, 58, 61, 65)),
+         (((0, 74, 3), (4, 77, 1.8), (7, 79, 1), (10, 81, 4)),
+          ((1, 77, 3), (7, 76, 2), (11, 72, 3)),
+          ((0, 74, 2), (5, 77, 1.8), (9, 82, 4), (14, 81, 1.2)),
+          ((2, 79, 2.3), (6, 76, 2), (10, 73, 4))),
+         (((0, 69, 5), (8, 74, 2.7), (13, 76, 1.5)), ((2, 72, 3), (8, 77, 5)),
+          ((0, 79, 3.5), (7, 77, 2.5), (12, 74, 3)), ((0, 73, 3), (6, 70, 3), (13, 67, 2))),
+         'keys', 'organ', 'pluck', 'funk'),
+    Song('subestacao', 110, .19,
+         ((41, 56, 60, 63, 67), (37, 53, 56, 60, 63), (44, 55, 60, 63, 67), (36, 55, 58, 64, 68)),
+         (((0, 72, 4), (5, 75, 2), (10, 79, 4)), ((2, 77, 2), (6, 75, 3), (12, 72, 2)),
+          ((0, 67, 3), (5, 70, 2), (9, 72, 4), (14, 75, 1.3)), ((3, 76, 3), (8, 72, 2.5), (13, 68, 2))),
+         (((0, 77, 5), (8, 80, 4)), ((1, 75, 3), (7, 72, 4), (13, 70, 2)),
+          ((0, 79, 4), (6, 77, 3), (11, 75, 3)), ((2, 76, 2), (8, 70, 4), (14, 67, 2))),
+         'glass', 'keys', 'round', 'dub'),
+    Song('sirene', 142, .12,
+         ((45, 57, 60, 64, 67), (41, 57, 60, 64, 69), (42, 57, 61, 64, 69), (40, 56, 59, 62, 65)),
+         (((0, 69, 4), (5, 72, 1.7), (8, 76, 3), (13, 75, 2)), ((2, 77, 3), (8, 76, 2.5), (12, 72, 2.7)),
+          ((0, 73, 3), (5, 76, 3), (10, 78, 3), (14, 76, 1.4)), ((2, 77, 2), (6, 74, 1.8), (9, 71, 2.8), (13, 68, 2))),
+         (((0, 76, 4), (7, 79, 4), (13, 81, 2)), ((2, 84, 3), (7, 81, 2), (12, 77, 3)),
+          ((0, 73, 4), (7, 78, 5), (14, 76, 1)), ((0, 74, 3), (6, 71, 3), (12, 68, 3))),
+         'pulse', 'keys', 'grit', 'breaks'),
 )
 
 KICKS = {
@@ -229,76 +254,104 @@ def drum(instrument, variation):
 
 def arrange(song):
     step = 60 / song.bpm / 4
-    track, energy = Stereo(16 * 16 * step), Stereo(16 * 16 * step)
+    # Abertura, tema, resposta, ponte, desmonte e reprise de oito compassos cada.
+    sections = ('intro', 'theme', 'answer', 'bridge', 'break', 'return')
+    track = Stereo(8 * len(sections) * 16 * step)
+    energy = Stereo(8 * len(sections) * 16 * step)
     random = Random(song.bpm * 23)
-    for bar in range(16):
-        part, measure = divmod(bar, 4)
-        root, *voicing = song.chords[measure]
-        fill = measure == 3
-        groove = song.groove
+    boss = song.name in ('chefes', 'sirene')
+    for bar in range(8 * len(sections)):
+        part, phrase_bar = divmod(bar, 8)
+        section = sections[part]
+        measure = phrase_bar % 4
+        chord_order = (2, 1, 0, 3) if section == 'bridge' else (0, 1, 2, 3)
+        root, *voicing = song.chords[chord_order[measure]]
+        fill = phrase_bar == 7
+        sparse = section == 'break'
+        warmup = section == 'intro' and phrase_bar < 4 and not boss
+        relaxed = section == 'bridge' or warmup
+        groove = 'dub' if sparse else 'swing' if section == 'bridge' else song.groove
 
         def at(slot):
             late = song.swing if int(slot) % 2 else 0
             return (bar * 16 + slot + late) * step
 
-        for slot in KICKS[groove][bar % 2]:
-            track.play(at(slot), drum('kick', measure % 3), (.27 if slot == 0 else .22))
-        backbeat = (8,) if groove in ('dub', 'heavy') else (4, 12)
+        kicks = KICKS[groove][bar % 2] if not sparse else (0, 10 if measure % 2 else 12)
+        for slot in kicks:
+            track.play(at(slot), drum('kick', measure % 3), (.29 if slot == 0 else .23) * (.72 if relaxed else 1))
+        backbeat = (8,) if relaxed or groove in ('dub', 'heavy') else (4, 12)
         for slot in backbeat:
             track.play(at(slot + .055), drum('snare', measure % 3), .19, -.045)
-        for slot in ((2, 6, 10, 14) if groove == 'dub' else range(0, 16, 2)):
+        for slot in ((2, 6, 10, 14) if relaxed or groove == 'dub' else range(0, 16, 2)):
             voice = 'open' if slot == 14 and (measure % 2 or groove == 'drive') else 'closed'
             track.play(at(slot), drum(voice, measure % 3), .035 + random.random() * .022,
                        -.22 if slot % 4 else .17)
         if fill:
             for slot in (11, 13, 15):
                 track.play(at(slot), drum('rim', slot % 3), .052, .25)
+        elif section in ('answer', 'return') and phrase_bar % 2:
+            for slot in (3, 10, 15):
+                track.play(at(slot + .06), drum('rim', slot % 3), .026, -.39)
 
-        for slot, interval, length in BASS[groove]:
+        bass_line = BASS[groove] if not sparse else ((0, 0, 6), (11, 7, 2.8))
+        for slot, interval, length in bass_line:
             note = root + interval
-            if part == 2 and slot >= 13:
-                next_root = song.chords[(measure + 1) % 4][0]
-                note = next_root + (11 if next_root <= root else -1)
+            if fill and slot >= 13:
+                next_root = song.chords[chord_order[(measure + 1) % 4]][0]
+                note = next_root - 1 if next_root >= root else next_root + 11
+            elif phrase_bar >= 4 and slot == bass_line[-1][0] and interval:
+                note = voicing[1] - 12
             track.note(at(slot), song.bass, note, length * step, .23 if interval == 0 else .15)
-        for slot, length in CHORDS[groove]:
+        accompaniment = ((0, 11),) if relaxed else ((5, 4),) if sparse else CHORDS[groove]
+        for slot, length in accompaniment:
             for voice, midi in enumerate(voicing):
                 pan = (-.54, .38, -.27, .53)[voice]
-                track.note(at(slot) + .009 * voice, song.chords_voice, midi, step * length, .085, pan)
+                timbre = 'organ' if relaxed else ('keys' if sparse else song.chords_voice)
+                track.note(at(slot) + .009 * voice, timbre, midi, step * length, .055 if sparse else .07, pan)
 
-        phrase = (song.bridge if part == 2 else song.verse)[measure]
+        play_hook = not (warmup or (sparse and phrase_bar < 6))
+        theme = song.bridge if section in ('answer', 'break') else song.verse
+        if section == 'bridge':
+            phrase = ((2, voicing[2] + 12, 4), (9, voicing[1] + 12, 4))
+        else:
+            phrase = theme[measure] if play_hook else ()
         for index, (slot, midi, length) in enumerate(phrase):
-            if part == 3 and measure == 3 and index == len(phrase) - 1:
+            if fill and section == 'return' and index == len(phrase) - 1:
                 midi = song.chords[0][0] + 24
-            time = at(slot) + random.uniform(.002, .011)
+            elif phrase_bar >= 4 and section in ('theme', 'answer') and index == len(phrase) - 1:
+                midi = voicing[(measure + 2) % 4] + 12
+            time = at(slot) + random.uniform(.002, .014)
             pan = -.08 if index % 2 else .09
-            voice = track.note(time, song.lead, midi, step * length, .24 if index == 0 else .195, pan)
-            track.play(time + step * 3, voice, .041, .68)
-            if groove == 'dub':
+            timbre = 'glass' if section == 'bridge' else 'keys' if section == 'break' else song.lead
+            voice = track.note(time, timbre, midi, step * length, .124 if relaxed else .18, pan)
+            track.play(time + step * 3, voice, .037, .68)
+            if song.groove == 'dub':
                 track.play(time + step * 6, voice, .042, -.72)
                 track.play(time + step * 9, voice, .027, .62)
-            if part == 2 and index % 2 == 0:
-                track.note(time + .027, 'glass', midi + 12, step * length * .8, .056, -.42)
+        if section in ('answer', 'return') and phrase_bar % 2 == 0:
+            for slot, degree in ((7, 1), (14, 2)):
+                track.note(at(slot), 'keys', voicing[degree] + 12, step * 1.65, .075, -.42)
 
-        if song.name == 'menu':
+        if song.name == 'menu' or warmup:
             continue
         # Short offbeats and echoes become audible during parkour and combat.
-        for slot in (1, 3, 5, 7, 9, 11, 13, 15):
-            energy.play(at(slot), drum('closed', slot % 3), .046 if slot % 4 == 3 else .027,
+        for slot in ((3, 11) if relaxed or sparse else (1, 3, 7, 9, 11, 15)):
+            energy.play(at(slot), drum('closed', slot % 3), .037 if slot % 4 == 3 else .025,
                         -.58 if slot % 4 == 1 else .5)
         for slot in ((4, 12) if groove == 'dub' else ((7, 15) if fill else (7, 11))):
             energy.play(at(slot), drum('snare' if fill else 'rim', slot % 3), .079, .38)
-        for slot, tone in ((2, 0), (8, 2), (13, 1)):
-            voice = energy.note(at(slot), 'glass' if groove != 'breaks' else 'pulse', voicing[tone] + 12,
-                                step * 1.2, .09, -.32 if tone % 2 else .44)
+        for slot, tone in (((6, 0),) if relaxed or sparse else ((2, 0), (11, 2))):
+            voice = energy.note(at(slot), 'glass' if groove != 'breaks' else 'keys', voicing[tone] + 12,
+                                step * 1.2, .066, -.32 if tone % 2 else .44)
             energy.play(at(slot) + 3 * step, voice, .024, -.52)
-        if groove != 'drive':
+        if not relaxed and not sparse and groove != 'drive':
             extra = 12 if groove in ('dub', 'heavy') else 5
             if extra not in KICKS[groove][bar % 2]:
                 energy.play(at(extra), drum('kick', 2), .16)
     return track, energy
 
 
-def save(buffer, name, gain):
+def save(buffer, name, gain, master=False):
     pcm = array('h')
     for left, right in zip(buffer.left, buffer.right):
         pcm.append(round(32767 * left * gain))
@@ -312,7 +365,10 @@ def save(buffer, name, gain):
             stream.setsampwidth(2)
             stream.setframerate(RATE)
             stream.writeframes(pcm.tobytes())
-        run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-i', str(raw),
+        filters = ['highpass=f=28']
+        if master and COMPRESSOR:
+            filters.append(f'ladspa=f={COMPRESSOR}:p=sc4:c=0.55|23|175|-16|1.85|3.5|0')
+        run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-i', str(raw), '-af', ','.join(filters),
              '-c:a', 'libvorbis', '-q:a', '4', str(ROOT / f'{name}.ogg')], check=True)
 
 
@@ -322,8 +378,8 @@ def render_song(song):
                ((score.left, energy.left), (score.right, energy.right)) for a, b in zip(base, layer))
     power = sum(left * left + right * right for left, right in zip(score.left, score.right))
     rms = sqrt(power / (2 * len(score.left)))
-    gain = min(.15 / rms, .76 / peak)
-    save(score, song.name, gain)
+    gain = min(.145 / rms, .73 / peak)
+    save(score, song.name, gain, master=True)
     if song.name != 'menu':
         save(energy, song.name + '-energia', gain)
     print(f'{song.name} · {song.bpm} BPM · {len(score.left) / RATE:.2f} s', flush=True)
@@ -341,8 +397,10 @@ def render_cue(name, notes, chord):
 
 if __name__ == '__main__':
     ROOT.mkdir(parents=True, exist_ok=True)
-    with ProcessPoolExecutor(max_workers=2) as pool:
-        list(pool.map(render_song, SONGS))
-    render_cue('vitoria', (69, 72, 76, 77, 81), (53, 57, 60, 64))
-    render_cue('queda', (69, 65, 64, 61, 57), (45, 49, 55, 58))
-    render_cue('segredo', (69, 74, 81, 76), (50, 57, 64, 65))
+    selected = set(sys.argv[1:])
+    with ProcessPoolExecutor(max_workers=3) as pool:
+        list(pool.map(render_song, (song for song in SONGS if not selected or song.name in selected)))
+    if not selected:
+        render_cue('vitoria', (69, 72, 76, 77, 81), (53, 57, 60, 64))
+        render_cue('queda', (69, 65, 64, 61, 57), (45, 49, 55, 58))
+        render_cue('segredo', (69, 74, 81, 76), (50, 57, 64, 65))

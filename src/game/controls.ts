@@ -3,6 +3,7 @@ export const actions = [
   ['back', 'TRÁS', 'KeyS'],
   ['left', 'ESQUERDA', 'KeyA'],
   ['right', 'DIREITA', 'KeyD'],
+  ['walk', 'ANDAR', 'AltLeft'],
   ['jump', 'PULAR', 'Space'],
   ['dash', 'DASH', 'ShiftLeft'],
   ['dodge', 'ESQUIVA', 'KeyC'],
@@ -10,19 +11,19 @@ export const actions = [
   ['heavy', 'ATQ. FORTE', 'KeyK'],
   ['lock', 'FIXAR ALVO', 'KeyQ'],
   ['swap', 'TROCAR ALVO', 'KeyE'],
-  ['camL', 'CÂMERA ESQ.', 'ArrowLeft'],
-  ['camR', 'CÂMERA DIR.', 'ArrowRight'],
-  ['camU', 'CÂMERA CIMA', 'ArrowUp'],
-  ['camD', 'CÂMERA BAIXO', 'ArrowDown'],
   ['slide', 'DESLIZAR / GRIND', 'ControlLeft'],
   ['parry', 'APARAR', 'KeyR'],
   ['interact', 'CONVERSAR', 'KeyF'],
+  ['trick', 'MANOBRA AÉREA', 'KeyT'],
+  ['item', 'USAR ITEM DA ARENA', 'KeyG'],
+  ['cycle-item', 'TROCAR ITEM DA ARENA', 'KeyV'],
 ] as const;
 
 export type Action = (typeof actions)[number][0];
 const STORAGE_KEY = 'arena_keys';
 const reserved =
   /^(F\d{1,2}|Meta.*|OS.*|ContextMenu|PrintScreen|ScrollLock|Pause|NumLock|Unidentified|Escape)$/;
+const fallbackKeys = Array.from('XZVBGYUHNMOPTIKLJREWASDFQC', (key) => `Key${key}`);
 
 function defaults() {
   return Object.fromEntries(actions.map(([action, , code]) => [action, code])) as Record<Action, string>;
@@ -51,11 +52,11 @@ export function createControls() {
         entry[action] = value;
       }
       for (const [action, , code] of actions) {
-        if (stored[action] !== undefined || !unique.has(code)) continue;
-        const replacement = ['KeyX', 'KeyZ', 'KeyV', 'KeyB'].find((key) => !unique.has(key));
-        if (!replacement) throw new Error();
-        entry[action] = replacement;
-        unique.add(replacement);
+        if (stored[action] !== undefined) continue;
+        const free = !unique.has(code) ? code : fallbackKeys.find((key) => !unique.has(key));
+        if (!free) throw new Error();
+        entry[action] = free;
+        unique.add(free);
       }
       bindings = entry;
     }

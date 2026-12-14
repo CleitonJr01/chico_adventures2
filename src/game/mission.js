@@ -1,14 +1,29 @@
 import { Mesh, MeshBasicMaterial, OctahedronGeometry, RingGeometry, Vector3, DoubleSide } from 'three';
 import { nextChapter } from './campaign';
 import { animRig, createCastRig } from './rig';
+import liaPortrait from '../assets/menu/retrato-lia.webp';
+import doraPortrait from '../assets/menu/retrato-dora.webp';
+import noxPortrait from '../assets/menu/retrato-nox.webp';
 import {
   readCheckpoint,
+  readArenaCheckpoint,
+  readCityCheckpoint,
   readRecords,
   saveCheckpoint,
+  saveArenaCheckpoint,
+  saveCityCheckpoint,
   saveRecords,
   recordChapter,
   earnedAbilities,
 } from './progress';
+
+const portraits = { lia: liaPortrait, dora: doraPortrait, nox: noxPortrait };
+const replies = {
+  sinal: ['surpreso', 'Uma fita lá em cima? Pode deixar. Vou pelo telhado.'],
+  metro: ['assustado', 'Um trem vazio chegando sozinho… tá. Eu procuro o bilhete.'],
+  feira: ['irritado', 'Tomaram até os telhados da feira? Eu vou abrir passagem.'],
+  praca: ['neutro', 'Chave ao lado da turbina. Entendi. A praça volta a acender hoje.'],
+};
 
 export function createMission({
   chapter,
@@ -22,6 +37,7 @@ export function createMission({
   style,
   enemies,
   placePlayer,
+  arenaRun,
   onResult,
 }) {
   const records = readRecords();
@@ -52,12 +68,12 @@ export function createMission({
     engaging = false,
     deaths = 0,
     elapsed = 0,
-    saveTick = 0,
     found = false,
     finished = false;
   let clockStartedAt = null,
     talked = 0,
     returnPoint = layout.playerSpawn;
+  let cityPoint = layout.playerSpawn;
   const clock = () => elapsed + (clockStartedAt === null ? 0 : (performance.now() - clockStartedAt) / 1000);
   const checkpointIndex = (point) => objectives.findIndex((objective) => objective.checkpoint === point);
   const near = (point, radius, height) =>
@@ -65,25 +81,32 @@ export function createMission({
     Math.abs(player.pos.y - point[1]) < height;
   const outside = (point) => [point[0], point[1], point[2] + 2.75];
 
-  function storePoint(point) {
-    saveCheckpoint({
-      chapter: chapter.id,
-      point,
+  function snapshotStats() {
+    return {
       seconds: clock(),
       deaths,
-      found,
       score: style.score,
       peak: style.peak,
+    };
+  }
+
+  function storePoint(point, manual) {
+    return saveCheckpoint({
+      chapter: chapter.id,
+      point,
+      ...snapshotStats(),
+      found,
+      ...(manual && { manual }),
     });
   }
 
-  function activate(objective) {
+  function activate(objective, writeCheckpoint = true) {
     engaging = true;
     enemies.setRoster(objective.roster);
     returnPoint = objective.respawnAt ?? outside(objective.at);
     if (objective.type === 'boss') player.hp = player.mhp;
     else if (objective.checkpoint) player.hp = Math.min(player.mhp, player.hp + 30);
-    if (objective.checkpoint) storePoint(objective.checkpoint);
+    if (objective.checkpoint && writeCheckpoint) storePoint(objective.checkpoint);
     audio.play(objective.type === 'boss' ? 'alarm' : 'checkpoint');
   }
 
@@ -133,33 +156,59 @@ export function createMission({
     });
   }
 
-  function reset(nextMode) {
+  function restoreStats(save) {
+    elapsed = save.seconds;
+    deaths = save.deaths;
+    style.restore(save.score, save.peak);
+  }
+
+  function reset(nextMode, savedArena) {
     const resume = nextMode === 'continue-route' ? readCheckpoint() : null;
-    mode = nextMode === 'arena' ? 'arena' : 'route';
+    mode = nextMode === 'arena' ? 'arena' : ['city', 'continue-city'].includes(nextMode) ? 'city' : 'route';
     clockStartedAt = null;
-    elapsed = deaths = saveTick = index = talked = 0;
+    elapsed = deaths = index = talked = 0;
     found = finished = engaging = false;
-    returnPoint = layout.playerSpawn;
+    const run = arenaRun();
+    cityPoint = nextMode === 'continue-city' ? readCityCheckpoint() ?? layout.playerSpawn : layout.playerSpawn;
+    returnPoint = mode === 'city' ? cityPoint : run?.at ?? layout.playerSpawn;
     style.reset();
-    player.extraDash = records.extraDash ? 1 : 0;
-    player.perks = earnedAbilities();
+    player.extraDash = run ? run.upgrades.dash : Number(records.extraDash);
+    player.perks = run ? { reflect: run.upgrades.reflect, aerialRecovery: false } : earnedAbilities();
     placePlayer(returnPoint);
-    player.inv = 0;
-    if (mode === 'arena') {
-      enemies.spawnTraining();
+    if (mode === 'city') {
+      enemies.setRoster([]);
       return;
     }
+    if (run) {
+      if (savedArena) {
+        restoreStats(savedArena);
+        player.hp = Math.min(player.mhp, savedArena.hp);
+      }
+      return;
+    }
+    player.inv = 0;
     enemies.setRoster([]);
     if (!resume || (resume.chapter ?? 'sinal') !== chapter.id) {
       saveCheckpoint(null);
       return;
     }
+    if (resume.point === 'manual') {
+      const { index: savedIndex, at, engaging: wasEngaging, talked: savedTalk } = resume.manual;
+      const savedObjective = objectives[savedIndex];
+      if (!savedObjective || Math.hypot(at[0], at[2]) > layout.radius || at[1] < 0 || at[1] > 60) return;
+      restoreStats(resume);
+      index = savedIndex;
+      talked = savedTalk;
+      found = resume.found;
+      if (wasEngaging && savedObjective.roster) activate(savedObjective, false);
+      returnPoint = at;
+      placePlayer(returnPoint);
+      return;
+    }
     const restored = checkpointIndex(resume.point);
     if (restored < 0) return;
-    elapsed = resume.seconds;
-    deaths = resume.deaths;
+    restoreStats(resume);
     found = resume.found;
-    style.restore(resume.score, resume.peak);
     const objective = objectives[restored];
     returnPoint = objective.respawnAt ?? outside(objective.at);
     if (objective.type === 'visit') index = restored + 1;
@@ -191,6 +240,17 @@ export function createMission({
   return {
     records,
     reset,
+    save() {
+      if (finished) return false;
+      if (mode === 'city') return saveCityCheckpoint(cityPoint);
+      const run = arenaRun();
+      if (run) return player.hp > 0 && saveArenaCheckpoint({
+        chapter: chapter.id, hp: player.hp, ...snapshotStats(), ...run.snapshot(),
+      });
+      return mode === 'route' && storePoint('manual', {
+        index, at: [...returnPoint], engaging, talked,
+      });
+    },
     get hasCheckpoint() {
       return readCheckpoint() !== null;
     },
@@ -202,20 +262,37 @@ export function createMission({
       clockStartedAt = null;
     },
     interact() {
-      if (mode !== 'route' || engaging || finished || !near(guide.point, 2.4, 1.65)) return;
+      if (!['route','city'].includes(mode) || engaging || finished || !near(guide.point, 2.4, 1.65)) return;
       audio.play('nav');
+      const guideLine = (text) => ({
+        speaker: guide.name, role: guide.role, portrait: portraits[guide.model], text,
+      });
+      const chico = (expression, text, reward) => ({ speaker: 'ChicoNerd', expression, text, reward });
+      let lines;
       if (talked === 2) {
-        hud.dialog(guide.name, guide.role, 'O bairro ainda vai ouvir esse sinal. Segue em frente.');
+        lines = [
+          guideLine('O bairro ainda vai ouvir esse sinal. Segue em frente.'),
+          chico('neutro', 'Eu sigo. Diz pro pessoal ficar de olho nos telhados.'),
+        ];
       } else if (found) {
         talked = 2;
         style.award('favor-' + guide.id, guide.reward);
         player.hp = player.mhp;
         audio.play('checkpoint');
-        hud.dialog(guide.name, guide.role, guide.answer, `Vida restaurada · +${guide.reward} de estilo`);
+        lines = [
+          guideLine(guide.answer),
+          chico('feliz', 'Sabia que ia valer a pena dar a volta!', `Vida restaurada · +${guide.reward} de estilo`),
+        ];
       } else {
-        hud.dialog(guide.name, guide.role, talked ? guide.reminder : guide.request);
+        lines = talked
+          ? [guideLine(guide.reminder), chico('pensativo', 'Deixa eu lembrar do caminho… vou tentar por outro lado.')]
+          : [guideLine(guide.request), chico(...replies[chapter.id])];
         talked = 1;
       }
+      elapsed = clock();
+      clockStartedAt = null;
+      hud.dialog(lines, () => { if (!finished) clockStartedAt ??= performance.now(); });
+      return true;
     },
     defeat() {
       deaths++;
@@ -224,17 +301,33 @@ export function createMission({
       placePlayer(returnPoint);
       audio.cue('loss');
     },
-    step(dt) {
-      if (!mode || finished) return;
-      if (mode === 'arena') {
-        saveTick += dt;
-        if (saveTick > 0.8 && style.score > records.arenaScore) {
-          records.arenaScore = style.score;
-          saveRecords(records);
-          saveTick = 0;
-        }
+    finishArena(cleared) {
+      const run = arenaRun();
+      if (!run || finished) return;
+      finished = true;
+      elapsed = clock();
+      clockStartedAt = null;
+      const saved = readArenaCheckpoint();
+      if (saved?.chapter === chapter.id && saved.seed === run.seed) saveArenaCheckpoint(null);
+      const record = style.score > records.arenaScore;
+      if (record) {
+        records.arenaScore = style.score;
+        saveRecords(records);
+      }
+      audio.cue(cleared ? 'win' : 'loss');
+      onResult({
+        mode: 'arena', id: chapter.id, chapter: chapter.name, cleared,
+        seed: run.seed,
+        waves: cleared ? run.totalWaves : run.wave - 1, totalWaves: run.totalWaves,
+        seconds: elapsed, score: style.score, rank: style.peak, record,
+      });
+    },
+    step() {
+      if (mode === 'city') {
+        if (player.grounded && player.st === 'free') cityPoint = player.pos.toArray();
         return;
       }
+      if (mode !== 'route' || finished) return;
       if (!found && near(secret, 1.22, 1.3)) {
         found = true;
         records.foundSignal = true;
@@ -266,9 +359,8 @@ export function createMission({
     },
     draw(now, playing, dt) {
       const inRoute = playing && mode === 'route' && !finished;
-      const inArena = playing && mode === 'arena';
-      const nearby = inArena ? enemies.nearbyCount : null;
-      const scout = inArena && nearby === 0 ? enemies.closest : null;
+      const run = mode === 'arena' ? arenaRun() : null;
+      const scout = playing && run && (enemies.nearbyCount === 0 || enemies.liveCount === 1) ? enemies.closest : null;
       const objective = objectives[index];
       const objectiveVisible = inRoute && (!engaging || !near(objective.at, 24, 10));
       marker.visible = beacon.visible = objectiveVisible;
@@ -280,7 +372,8 @@ export function createMission({
         npc.sL.rotation.z += Math.sin(now * 0.002) * dt * 0.64;
         npc.head.rotation.z += Math.sin(now * 0.0016 + 1) * dt * 0.42;
       }
-      const talk = inRoute && !engaging && near(guide.point, 2.4, 1.5);
+      const inCity = mode === 'city';
+      const talk = (inRoute || (playing && inCity)) && !engaging && near(guide.point, 2.4, 1.5);
       hud.interact(talk ? guide.name : null, controls.code('interact'));
       relic.visible = inRoute && !found;
       relic.position.copy(secretPoint).y += 0.68 + 0.13 * Math.sin(now * 0.003);
@@ -288,22 +381,22 @@ export function createMission({
       if (objectiveVisible) updateTarget(objective.at, now);
       else if (scout) updateTarget(scout.pos.toArray(), now);
       else hud.waypoint(null);
-      const activeBoss = engaging && objective.type === 'boss' ? enemies.boss : null;
+      const activeBoss = run || (engaging && objective.type === 'boss') ? enemies.boss : null;
       hud.objective(
         playing
           ? {
-              chapter: mode === 'arena' ? 'TREINAMENTO' : chapter.name,
-              title: mode === 'arena' ? 'Arena livre' : objective.title,
-              hint:
-                mode === 'arena'
-                  ? scout
-                    ? 'Siga o marcador até a ameaça mais próxima.'
-                    : 'Explore o cais, os silos e a oficina. As criaturas reaparecem no próprio setor.'
-                  : objective.hint,
-              count: inArena ? nearby :
+              chapter: run ? 'Arena Livre · ' + chapter.name : chapter.name,
+              title: inCity ? 'Exploração livre' : run ? run.name : objective.title,
+              hint: run
+                ? scout && enemies.nearbyCount === 0
+                  ? 'Siga o marcador até a próxima criatura.'
+                  : `${controls.code('trick').replace(/^Key/, '')} + direção no ar · Manobra`
+                : inCity ? 'Escadas amarelas levam aos telhados. Use a manobra aérea para pontuar.' : objective.hint,
+              count: run ? enemies.liveCount :
                 engaging && objective.type === 'encounter' && inRoute ? enemies.liveCount : null,
-              progress: inRoute ? `${index + 1}/${objectives.length}` : null,
-              seconds: clock(),
+              modifier: run?.modifier,
+              progress: inCity ? null : run ? `Onda ${run.wave}/${run.totalWaves}` : `${index + 1}/${objectives.length}`,
+              seconds: inCity ? null : clock(),
               boss: activeBoss,
             }
           : null,

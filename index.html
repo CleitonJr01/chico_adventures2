@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>Chico Adventures 2 · Distrito do Sinal</title>
+    <title>Chico Origens</title>
     <link rel="icon" type="image/png" href="/src/assets/sinal.png" />
   </head>
   <body>
@@ -15,6 +15,8 @@
         </div>
         <strong id="objective"></strong>
         <span id="threats" hidden></span>
+        <span id="arena-modifier" hidden></span>
+          <span id="city-wallet" hidden></span>
       </div>
       <div class="style-meter">
         <span class="small-label">ESTILO</span>
@@ -27,13 +29,18 @@
         <div class="boss-track"><div id="boss-fill"></div></div>
       </div>
       <div id="waypoint" hidden><span></span><strong></strong></div>
+      <div id="supply-marker" hidden><span></span><strong></strong></div>
+      <aside id="supply-notice" role="status" hidden>
+        <strong>Suprimentos disponíveis</strong>
+        <div></div>
+      </aside>
       <div id="msg" role="status"></div>
       <div class="vitals">
-        <div class="vital-label"><span>CHICO</span><strong id="health-number">100</strong></div>
+        <div class="vital-label"><span>CHICONERD</span><strong id="health-number">100</strong></div>
         <div
           class="health-track"
           role="meter"
-          aria-label="Vida do Chico"
+          aria-label="Vida do ChicoNerd"
           aria-valuemin="0"
           aria-valuemax="100"
         >
@@ -47,46 +54,51 @@
           <span id="offense-label" aria-hidden="true">COMBO</span>
           <div id="offense-pips" role="meter" aria-label="Golpes disponíveis na sequência" aria-valuemin="0" aria-valuemax="4" aria-valuenow="4"></div>
         </div>
+        <div id="arena-item" role="status" hidden>
+          <span id="arena-item-label"></span>
+          <kbd id="arena-item-use" aria-label="Usar com G ou direcional para baixo">G · ↓</kbd>
+          <kbd id="arena-item-cycle" hidden></kbd>
+        </div>
+        <div id="field-effect" role="status" hidden></div>
       </div>
       <div id="hint" class="hint"></div>
-      <div id="interact-prompt" hidden></div>
-      <div id="npc-dialog" hidden role="status">
-        <strong></strong>
-        <p></p>
-        <small></small>
-      </div>
+      <div id="interact-prompt" hidden><span></span><small hidden></small></div>
+      <section id="npc-dialog" hidden aria-labelledby="speaker-name">
+        <div class="dialog-portrait" aria-hidden="true"><div class="dialog-face"></div></div>
+        <div class="dialog-copy">
+          <div class="dialog-line" aria-live="polite" aria-atomic="true">
+            <strong id="speaker-name"></strong><span class="speaker-role"></span>
+            <p></p><small></small>
+          </div>
+          <div class="dialog-buttons">
+            <button type="button" class="dialog-buy" hidden></button>
+            <button type="button" class="dialog-next">Continuar <kbd>Enter</kbd></button>
+          </div>
+        </div>
+      </section>
+      <section id="escape-cue" hidden aria-label="Fuga da casa">
+        <output id="escape-step" aria-live="polite"></output>
+        <strong id="escape-action"></strong>
+        <button type="button" id="escape-input"></button>
+        <div class="escape-timer" aria-hidden="true"><i></i></div>
+      </section>
+      <div id="city-period" aria-label="Período do dia"></div>
     </div>
     <div id="hurtfx"></div>
     <div id="scan" hidden></div>
+    <div id="game-fade" aria-hidden="true"></div>
 
     <main id="menu" class="screen" aria-labelledby="menu-title" hidden>
-      <h1 id="menu-title">
-        <img
-          class="title-art"
-          src="/src/assets/title.webp"
-          width="1424"
-          height="521"
-          alt="Chico Adventures 2"
-          draggable="false"
-        />
-      </h1>
+      <h1 id="menu-title"><span>Chico</span> <em>Origens</em></h1>
       <div class="menu-console">
         <div id="menu-actions" class="title-actions">
-          <label class="chapter-choice" for="chapter-select">
-            <span>Fase</span>
-            <select id="chapter-select"></select>
-          </label>
-          <button type="button" data-action="route" lang="en">Start</button>
-          <button type="button" data-action="continue-route" hidden>Retomar do checkpoint</button>
+          <button type="button" data-action="city">Jogar</button>
+          <button type="button" data-action="continue" hidden>Continuar</button>
+          <button type="button" data-action="campaign">Campanha</button>
           <button type="button" data-action="arena">Arena livre</button>
           <button type="button" data-action="settings">Configurações</button>
-        </div>
-        <div id="pause-actions" class="title-actions" hidden>
-          <h2>Em pausa</h2>
-          <button type="button" data-action="resume">Continuar</button>
-          <button type="button" data-action="restart">Reiniciar</button>
-          <button type="button" data-action="settings">Configurações</button>
-          <button type="button" data-action="menu">Menu principal</button>
+          <button type="button" data-action="credits">Créditos</button>
+          <button type="button" data-action="exit-game">Sair</button>
         </div>
         <p class="record-line" id="session-record" role="status"></p>
         <p class="menu-hint">
@@ -94,45 +106,199 @@
         </p>
       </div>
 
+      <section class="menu-side" data-side="campaign" aria-labelledby="campaign-title" hidden>
+        <h2 id="campaign-title">Campanha</h2>
+        <label class="chapter-choice" for="chapter-select">
+          <span>Fase</span><select id="chapter-select"></select>
+        </label>
+        <button type="button" data-action="route">Iniciar campanha</button>
+        <button type="button" data-action="prologue">Rever prólogo</button>
+        <button type="button" data-action="side-back">Voltar</button>
+      </section>
+      <section class="menu-side" data-side="continue" aria-labelledby="continue-title" hidden>
+        <h2 id="continue-title">Continuar</h2>
+        <button type="button" data-action="continue-city" hidden>Retomar exploração</button>
+        <button type="button" data-action="continue-route" hidden>Retomar do checkpoint</button>
+        <button type="button" data-action="continue-arena" hidden>Retomar Arena</button>
+        <button type="button" data-action="side-back">Voltar</button>
+      </section>
+      <section class="menu-side" data-side="credits" aria-labelledby="credits-title" hidden>
+        <h2 id="credits-title">Créditos</h2>
+        <p>Chico Origens, projeto de Cleiton Jr.</p>
+        <p>Referências de design: Bomb Rush Cyberfunk, Jet Set Radio, Mirror’s Edge e Sunset Overdrive.</p>
+        <p>Three.js · Rapier · Vite.</p>
+        <button type="button" data-action="side-back">Voltar</button>
+      </section>
+      <section class="menu-side" data-side="exit-game" aria-labelledby="exit-title" hidden>
+        <h2 id="exit-title">Sessão encerrada</h2>
+        <p>Seus salvamentos estão neste navegador.</p>
+        <button type="button" data-action="side-back">Voltar ao título</button>
+      </section>
+
       <section id="settings" class="settings-panel" hidden aria-labelledby="settings-title">
-        <div class="panel-heading">
+        <header class="settings-masthead">
           <h2 id="settings-title">Configurações</h2>
-          <button type="button" data-action="close-settings">Voltar</button>
-        </div>
-        <div class="settings-tabs" aria-label="Categorias">
-          <button data-tab="presentation" aria-pressed="true">Exibição</button>
-          <button data-tab="audio" aria-pressed="false">Áudio</button>
-          <button data-tab="controls" aria-pressed="false">Controles</button>
-        </div>
-        <div id="pane-presentation" class="settings-content">
-          <label>Efeito CRT <input data-setting="crt" type="range" min="0" max="1" step=".05" /></label>
-          <label
-            >Sensibilidade da câmera
-            <input data-setting="sensitivity" type="range" min=".4" max="2.4" step=".1"
-          /></label>
-          <label
-            >Intensidade do movimento <input data-setting="motion" type="range" min="0" max="1" step=".05"
-          /></label>
-          <label>Resolução retrô <input data-setting="pixels" type="checkbox" /></label>
-          <label>Ajuste automático de desempenho <input data-setting="adaptive" type="checkbox" /></label>
-          <label>Paleta reduzida <input data-setting="palette" type="checkbox" /></label>
-          <label>Dicas durante o jogo <input data-setting="hints" type="checkbox" /></label>
-        </div>
-        <div id="pane-audio" class="settings-content" hidden>
-          <label>Música <input id="music-volume" type="range" min="0" max="1" step=".1" /></label>
-          <label>Efeitos <input id="sound-volume" type="range" min="0" max="1" step=".1" /></label>
-        </div>
-        <div id="pane-controls" class="settings-content" hidden>
-          <div class="controls-copy">
-            Clique numa tecla para remapear. No controle, A pula, B esquiva, X ataca, Y dá o golpe forte, RB
-            dá dash, RT desliza e LB fixa o alvo.
+          <button type="button" data-action="close-settings"><span aria-hidden="true">←</span> Voltar</button>
+        </header>
+        <div class="settings-workspace">
+          <div class="settings-tabs" role="tablist" aria-label="Categorias de configuração">
+            <button
+              type="button" id="settings-tab-presentation" role="tab" data-tab="presentation"
+              aria-controls="pane-presentation" aria-selected="true"
+            ><span class="settings-tab-icon" aria-hidden="true"></span>Exibição</button>
+            <button
+              type="button" id="settings-tab-audio" role="tab" data-tab="audio"
+              aria-controls="pane-audio" aria-selected="false" tabindex="-1"
+            ><span class="settings-tab-icon" aria-hidden="true"></span>Áudio</button>
+            <button
+              type="button" id="settings-tab-controls" role="tab" data-tab="controls"
+              aria-controls="pane-controls" aria-selected="false" tabindex="-1"
+            ><span class="settings-tab-icon" aria-hidden="true"></span>Controles</button>
           </div>
-          <div id="keylist"></div>
-          <div id="key-status" role="status"></div>
-          <button data-action="reset-keys">Restaurar teclas</button>
+          <div id="pane-presentation" class="settings-content" role="tabpanel" aria-labelledby="settings-tab-presentation">
+            <div class="setting-group">
+              <h3>Tela</h3>
+              <label class="setting-row setting-range" for="setting-crt">
+                <span>Efeito CRT</span><output for="setting-crt" aria-hidden="true"></output>
+                <input id="setting-crt" data-setting="crt" type="range" min="0" max="1" step=".05" />
+              </label>
+              <label class="setting-row setting-switch">
+                Resolução retrô <input data-setting="pixels" type="checkbox" />
+              </label>
+              <label class="setting-row setting-switch">
+                Paleta reduzida <input data-setting="palette" type="checkbox" />
+              </label>
+              <label class="setting-row setting-switch">
+                Ajuste automático de desempenho <input data-setting="adaptive" type="checkbox" />
+              </label>
+            </div>
+            <div class="setting-group">
+              <h3>Câmera e conforto</h3>
+              <label class="setting-row setting-range" for="setting-sensitivity">
+                <span>Sensibilidade da câmera</span><output for="setting-sensitivity" aria-hidden="true"></output>
+                <input id="setting-sensitivity" data-setting="sensitivity" data-unit="factor" type="range" min=".4" max="2.4" step=".1" />
+              </label>
+              <label class="setting-row setting-range" for="setting-motion">
+                <span>Intensidade do movimento</span><output for="setting-motion" aria-hidden="true"></output>
+                <input id="setting-motion" data-setting="motion" type="range" min="0" max="1" step=".05" />
+              </label>
+              <label class="setting-row setting-range" for="setting-shake">
+                <span>Impacto na câmera</span><output for="setting-shake" aria-hidden="true"></output>
+                <input id="setting-shake" data-setting="shake" type="range" min="0" max="1" step=".05" />
+              </label>
+              <label class="setting-row setting-switch">
+                Recentrar câmera ao correr <input data-setting="recenter" type="checkbox" />
+              </label>
+              <label class="setting-row setting-switch">
+                Dicas durante o jogo <input data-setting="hints" type="checkbox" />
+              </label>
+              <label class="setting-row setting-range" for="setting-population">
+                <span>Pedestres e veículos</span><output for="setting-population" aria-hidden="true"></output>
+                <input id="setting-population" data-setting="population" type="range" min="0" max="1" step=".25" />
+              </label>
+            </div>
+          </div>
+          <div id="pane-audio" class="settings-content" role="tabpanel" aria-labelledby="settings-tab-audio" hidden>
+            <div class="setting-group">
+              <h3>Volume</h3>
+              <label class="setting-row setting-range" for="music-volume">
+                <span>Música</span><output for="music-volume" aria-hidden="true"></output>
+                <input id="music-volume" type="range" min="0" max="1" step=".1" />
+              </label>
+              <label class="setting-row setting-range" for="sound-volume">
+                <span>Efeitos</span><output for="sound-volume" aria-hidden="true"></output>
+                <input id="sound-volume" type="range" min="0" max="1" step=".1" />
+              </label>
+              <p class="controls-copy">Ao ajustar os efeitos, você ouve uma amostra.</p>
+              <label class="setting-row setting-switch">
+                Vibração no controle <input data-setting="vibration" type="checkbox" />
+              </label>
+            </div>
+            <div class="settings-audio-art" aria-hidden="true"></div>
+          </div>
+          <div id="pane-controls" class="settings-content" role="tabpanel" aria-labelledby="settings-tab-controls" hidden>
+            <div class="setting-group">
+              <div class="settings-controls-heading">
+                <div>
+                  <h3>Teclado e mouse</h3>
+                  <p class="controls-copy">Segure o botão direito e mova o mouse para girar a câmera. Selecione uma tecla para remapear.</p>
+                </div>
+                <button type="button" data-action="reset-keys">Restaurar teclas</button>
+              </div>
+              <div id="key-status" role="status"></div>
+              <div id="keylist"></div>
+            </div>
+            <details class="settings-pad-guide">
+              <summary>Controles do gamepad</summary>
+              <dl>
+                <div><dt>A</dt><dd>Pular</dd></div><div><dt>B</dt><dd>Esquivar</dd></div>
+                <div><dt>X</dt><dd>Atacar</dd></div><div><dt>Y</dt><dd>Golpe forte</dd></div>
+                <div><dt>LB</dt><dd>Fixar alvo</dd></div><div><dt>RB</dt><dd>Dash</dd></div>
+                <div><dt>LT</dt><dd>Aparar</dd></div><div><dt>RT</dt><dd>Deslizar</dd></div>
+                <div><dt>L3</dt><dd>Manobra aérea</dd></div><div><dt>R3</dt><dd>Interagir</dd></div>
+                <div><dt>Analógico direito</dt><dd>Girar a câmera</dd></div>
+                <div><dt>↓</dt><dd>Usar item</dd></div><div><dt>↑</dt><dd>Trocar item</dd></div>
+                <div><dt>Start</dt><dd>Pausar</dd></div>
+              </dl>
+            </details>
+          </div>
         </div>
+        <footer class="settings-footer">
+          <p>Ajustes salvos automaticamente</p>
+          <p><kbd>Esc</kbd> / <kbd>B</kbd> Voltar</p>
+        </footer>
       </section>
     </main>
+
+    <aside id="chico-phone" role="dialog" aria-labelledby="phone-title" hidden inert>
+      <div class="phone-hardware" aria-hidden="true"><span></span></div>
+      <div class="phone-screen">
+        <header class="phone-status"><span>ChicoNerd</span><span id="phone-period"></span></header>
+        <div class="phone-heading">
+          <button type="button" id="phone-back" aria-label="Voltar" hidden>‹</button>
+          <h2 id="phone-title">Celular</h2>
+          <button type="button" id="phone-close" aria-label="Continuar partida">×</button>
+        </div>
+        <div class="phone-body">
+          <div data-phone-panel="home">
+            <div class="phone-apps">
+              <button type="button" data-phone="save"><span aria-hidden="true">▤</span>Salvar</button>
+              <button type="button" data-phone="radio"><span aria-hidden="true">♫</span>Rádio</button>
+              <button type="button" data-phone="options"><span aria-hidden="true">◈</span>Opções</button>
+              <button type="button" data-phone="leave"><span aria-hidden="true">↗</span>Sair</button>
+            </div>
+            <div class="phone-shortcuts">
+              <button type="button" data-phone="restart">Reiniciar</button>
+              <button type="button" data-phone="maps" hidden>Trocar mapa</button>
+            </div>
+            <details id="phone-cards" hidden><summary>Cartas ativas</summary><p></p></details>
+          </div>
+          <div data-phone-panel="radio" class="phone-radio" hidden>
+            <label class="radio-import">Adicionar músicas
+              <input id="radio-files" type="file" accept="audio/*,.ogg,.opus,.mp3,.m4a,.wav,.flac,.aac" multiple />
+            </label>
+            <p id="radio-track" aria-live="polite">Nenhuma faixa selecionada</p>
+            <div class="radio-buttons">
+              <button type="button" id="radio-previous" aria-label="Faixa anterior" disabled>⏮</button>
+              <button type="button" id="radio-toggle" aria-label="Reproduzir" disabled>▶</button>
+              <button type="button" id="radio-next" aria-label="Próxima faixa" disabled>⏭</button>
+            </div>
+            <div id="radio-playlist" aria-label="Faixas disponíveis"></div>
+            <audio id="radio-player" preload="none"></audio>
+          </div>
+          <div data-phone-panel="options" hidden></div>
+          <div data-phone-panel="confirm" hidden>
+            <p id="phone-question"></p>
+            <div class="phone-shortcuts">
+              <button type="button" data-phone="cancel">Cancelar</button>
+              <button type="button" data-phone="confirm" id="phone-confirm"></button>
+            </div>
+          </div>
+        </div>
+        <p id="phone-feedback" role="status"></p>
+      </div>
+      <div class="phone-grip" aria-hidden="true"></div>
+    </aside>
 
     <section id="results" class="screen" hidden>
       <div class="result-card">
@@ -143,19 +309,34 @@
         <div class="action-stack result-actions">
           <button data-action="next" class="primary" hidden>Próxima fase</button>
           <button data-action="retry-chapter">Correr novamente</button>
+          <button data-action="retry-seed" hidden>Repetir semente</button>
           <button data-action="menu">Menu principal</button>
         </div>
       </div>
     </section>
 
+    <dialog id="arena-panel" aria-labelledby="arena-panel-title" aria-describedby="arena-panel-help">
+      <header class="arena-panel-heading">
+        <p id="arena-panel-progress"></p>
+        <h2 id="arena-panel-title"></h2>
+        <p id="arena-panel-help"></p>
+      </header>
+      <div id="arena-panel-choices" class="arena-panel-choices"></div>
+      <p id="arena-panel-extra"><kbd>F</kbd> coleta suprimentos · <kbd>G</kbd> usa · <kbd>V</kbd> troca · <kbd>T</kbd> faz manobras no ar.</p>
+      <footer class="arena-panel-footer">
+        <button type="button" id="arena-panel-back">Voltar</button>
+        <span><kbd>←</kbd> <kbd>→</kbd> escolher <span aria-hidden="true">·</span> <kbd>Enter</kbd> / <kbd>A</kbd> confirmar</span>
+      </footer>
+    </dialog>
+
     <div id="loading" class="screen">
       <div class="loading-inner">
         <img
           class="title-art"
-          src="/src/assets/title.webp"
-          width="1424"
-          height="521"
-          alt="Chico Adventures 2"
+          src="/src/assets/menu/chico-origens.jpeg"
+          width="1600"
+          height="900"
+          alt="Chico Origens"
           draggable="false"
         />
         <div id="lbar"><div id="lfill"></div></div>

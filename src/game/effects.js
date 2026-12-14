@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { smoothstep as es } from '../engine/math';
+import { createPixelVfx } from './pixel-vfx';
 const V3 = THREE.Vector3;
 
 export function createEffects(S, C, rig) {
+  const pixels = createPixelVfx(S, C);
   const echoes = [];
   let elapsed = 0.2,
     slot = 0;
@@ -57,8 +59,7 @@ export function createEffects(S, C, rig) {
     }
   }
   const SM = new THREE.MeshBasicMaterial({ color: 0xffe08a }),
-    SM2 = new THREE.MeshBasicMaterial({ color: 0x6fdcff }),
-    SG = new THREE.BoxGeometry(0.12, 0.12, 0.12);
+    SM2 = new THREE.MeshBasicMaterial({ color: 0x6fdcff });
   const SMW = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const streakGeometry = new THREE.PlaneGeometry(0.9, 4);
   function streak(P) {
@@ -122,33 +123,9 @@ export function createEffects(S, C, rig) {
     burst(e.pos.x, e.pos.y + 1, e.pos.z, big ? 12 : 6, SMW);
     dnum(e, a, big);
   }
-  const FX = [],
-    SP = [],
-    ST = [],
-    DM = new THREE.MeshBasicMaterial({ color: 0xc9a8b4, transparent: true, opacity: 0.75 });
+  const FX = [], ST = [];
   function dust(x, y, z, n, sp, sz) {
-    for (let i = 0; i < n; i++) {
-      const m = particle(DM);
-      m.position.set(x + (Math.random() - 0.5) * 0.3, y, z + (Math.random() - 0.5) * 0.3);
-      S.add(m);
-      const a = Math.random() * 6.283;
-      SP.push({
-        m,
-        v: new V3(Math.cos(a), 0.15 + Math.random() * 0.5, Math.sin(a)).multiplyScalar(
-          (sp || 2) * (0.5 + Math.random()),
-        ),
-        l: 0.4,
-        g: -2,
-        s: sz || 1.4,
-      });
-    }
-  }
-  const spareParticles = [];
-  function particle(material) {
-    const mesh = spareParticles.pop() ?? new THREE.Mesh(SG);
-    mesh.material = material;
-    mesh.scale.setScalar(1);
-    return mesh;
+    pixels.emit('dust', x, y, z, n, Math.max(.45, (sp ?? 2) * .55) * (sz ?? 1));
   }
   const CRG = {};
   function crescent(dir) {
@@ -182,11 +159,12 @@ export function createEffects(S, C, rig) {
     return (CRG[dir] = g);
   }
   function slashFx(P, a) {
+    const lowKick = a.id === 'slide-kick';
     const g = new THREE.Group(),
       tg = new THREE.Group(),
       dir = a.tilt < 0 || P.step % 2 ? -1 : 1,
       big = a.slam ? 1.5 : a.spin ? 1.25 : 1,
-      c = a.slam ? 0xffd24d : a.spin ? 0xff9a4d : P.step % 2 ? 0xb06bff : 0x4db8ff,
+      c = lowKick ? 0x78fdd8 : a.slam ? 0xffd24d : a.spin ? 0xff9a4d : P.step % 2 ? 0xb06bff : 0x4db8ff,
       m = new THREE.Mesh(
         crescent(dir),
         new THREE.MeshBasicMaterial({
@@ -204,25 +182,14 @@ export function createEffects(S, C, rig) {
     tg.rotation.z = a.tilt;
     tg.add(m);
     g.add(tg);
-    g.position.set(P.pos.x, P.pos.y + 1.05, P.pos.z);
+    g.position.set(P.pos.x, P.pos.y + (lowKick ? 0.27 : 1.05), P.pos.z);
     g.rotation.y = P.yaw;
     g.scale.setScalar(big);
     S.add(g);
     FX.push({ g, m, l: 0.2, t: 0, dir, big });
   }
   function burst(x, y, z, n, mat) {
-    for (let i = 0; i < n; i++) {
-      const m = particle(mat);
-      m.position.set(x, y, z);
-      S.add(m);
-      SP.push({
-        m,
-        v: new V3(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5)
-          .normalize()
-          .multiplyScalar(4 + Math.random() * 7),
-        l: 0.35,
-      });
-    }
+    pixels.emit(mat === SM ? 'sparks' : mat === SM2 ? 'wall' : 'impact', x, y, z, n, 1.95);
   }
   function update(rdt) {
     for (let i = FX.length - 1; i >= 0; i--) {
@@ -253,18 +220,7 @@ export function createEffects(S, C, rig) {
         ST.splice(i, 1);
       }
     }
-    for (let i = SP.length - 1; i >= 0; i--) {
-      const s = SP[i];
-      s.l -= rdt;
-      s.m.position.addScaledVector(s.v, rdt);
-      s.v.y -= (s.g === undefined ? 18 : s.g) * rdt;
-      s.m.scale.setScalar(Math.max(s.l / 0.35, 0.01) * (s.s || 1));
-      if (s.l <= 0) {
-        S.remove(s.m);
-        spareParticles.push(s.m);
-        SP.splice(i, 1);
-      }
-    }
+    pixels.update(rdt);
   }
-  return { streak, slashFx, impact, burst, dust, update, dashEcho, SM, SM2 };
+  return { streak, slashFx, impact, burst, dust, update, dashEcho, pixel: pixels.emit, dispose: pixels.dispose, SM, SM2 };
 }

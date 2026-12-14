@@ -1,11 +1,11 @@
 import type { Point } from './campaign';
 
-type Item =
+export type ParkourItem =
   | { kind: 'boost'; at: Point; title: string; launch: Point }
   | { kind: 'dash'; at: Point; title: string }
   | { kind: 'egg'; at: Point; title: string; text: string };
 
-export const parkourItems: Record<string, Item[]> = {
+export const parkourItems: Record<string, ParkourItem[]> = {
   sinal: [
     { kind: 'boost', at: [46, 1.1, -25], title: 'Lança-carga', launch: [15, 18, 1] },
     { kind: 'boost', at: [-125, 10, -19], title: 'Mola das fornalhas', launch: [4, 9, 19] },

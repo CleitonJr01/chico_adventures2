@@ -1,0 +1,224 @@
+:root {
+  --title-lime: #ddfa5b;
+  --title-ink: #161927;
+}
+
+#menu:has(> #menu-title:not([hidden])) {
+  isolation: isolate;
+}
+#menu:has(#menu-actions:not([hidden])) {
+  justify-content: center;
+  align-items: flex-start;
+  gap: clamp(0.6rem, 3vh, 1.8rem);
+  padding: max(1.2rem, 5vh) clamp(1.25rem, 6vw, 6.4rem);
+  background:
+    linear-gradient(90deg, #0b1222f4 0%, #0b1222df 24%, #0b12227b 43%, transparent 79%),
+    linear-gradient(0deg, #090e1b8a, transparent 62%);
+  backdrop-filter: none;
+}
+#menu:has(#menu-actions:not([hidden]))::before {
+  content: none;
+}
+#menu > #menu-title {
+  display: grid;
+  width: fit-content;
+  margin: 0;
+  padding: 0.05em 0.2em 0.1em 0;
+  color: #f5f1dd;
+  font:
+    italic 1000 clamp(3.15rem, 7.6vw, 8.7rem)/0.775 'Arial Black',
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.115em;
+  text-transform: uppercase;
+  text-shadow:
+    0.05em 0.065em 0 #12131f,
+    0.075em 0.085em 0 #352846;
+}
+#menu-title em {
+  font-style: inherit;
+  color: var(--title-lime);
+}
+#menu:has(#menu-actions:not([hidden])) .menu-console {
+  width: min(17rem, 100%);
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  text-align: left;
+}
+#menu:has(#menu-actions:not([hidden])) .menu-console::before {
+  content: none;
+}
+#menu .title-actions {
+  gap: 0.21rem;
+}
+#menu .title-actions button {
+  min-height: 2.25rem;
+  padding: 0.45rem 0.8rem;
+  color: #f7f5e9;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 0;
+  font:
+    780 clamp(0.83rem, 1.9vh, 1rem)/1.2 system-ui,
+    sans-serif;
+  letter-spacing: 0.04em;
+  text-align: left;
+  text-transform: uppercase;
+  transition:
+    transform 120ms ease,
+    background-color 120ms ease;
+}
+#menu .title-actions button::after {
+  right: 0.75rem;
+  border-left-color: currentColor;
+}
+#menu .title-actions button:is(:hover, :focus) {
+  transform: translateX(0.26rem);
+  background: var(--title-lime);
+  border-color: var(--title-lime);
+  color: #111729;
+  outline: 0;
+  box-shadow: 0.24rem 0.25rem 0 #131426;
+}
+#menu .record-line {
+  color: #e6f2c8;
+}
+#menu .menu-hint {
+  color: #cdd7d8;
+  font-size: 0.66rem;
+  margin-top: 0.8rem;
+}
+#menu .menu-hint kbd {
+  color: #f1efa9;
+}
+
+#menu:has(.menu-side:not([hidden])) {
+  justify-content: center;
+  align-items: flex-start;
+  overflow: auto;
+  padding: clamp(1rem, 7vh, 4rem) clamp(1rem, 6vw, 6.5rem);
+  background: linear-gradient(90deg, #0b1222f9, #0b1222b7 40%, #0b122238 70%);
+}
+#menu:has(.menu-side:not([hidden])) .menu-console,
+#menu:has(.menu-side:not([hidden])) #menu-title,
+#menu:has(> #settings:not([hidden])) #menu-title {
+  display: none;
+}
+.menu-side {
+  width: min(24rem, 100%);
+  max-height: 92dvh;
+  overflow: auto;
+  display: grid;
+  gap: 0.7rem;
+  padding: 1rem;
+  border: 1px solid #59667b;
+  border-left: 4px solid var(--title-lime);
+  color: #f8f3de;
+  background: #181f32f0;
+  box-shadow: 0.45rem 0.5rem 0 #0b0e18b9;
+}
+.menu-side h2 {
+  font:
+    italic 900 clamp(1.75rem, 5vw, 2.65rem)/1 system-ui,
+    sans-serif;
+}
+.menu-side p {
+  line-height: 1.44;
+  color: #ccd5e0;
+}
+.menu-side button {
+  padding: 0.55rem 0.65rem;
+  text-align: left;
+  border: 1px solid #556783;
+  background: #262e47;
+  font: 730 0.82rem var(--mono);
+}
+.menu-side button[aria-pressed='true'] {
+  border-color: var(--title-lime);
+  color: var(--title-lime);
+}
+.menu-side button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.menu-side button:not(:disabled):is(:focus-visible, :hover) {
+  border-color: var(--title-lime);
+  background: #3b4860;
+}
+#menu .menu-side:has(#exit-title) {
+  border-left-color: #a4bac4;
+}
+#menu:has(.menu-side[data-side='exit-game']:not([hidden])) {
+  background: #0e1525;
+}
+
+#game-fade {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  display: none;
+  pointer-events: none;
+  background: #101521;
+}
+#game-fade[data-fading] {
+  display: block;
+  animation: enter-city 0.42s ease-out both;
+}
+@keyframes enter-city {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+#npc-dialog[data-plain] {
+  grid-template-columns: 1fr;
+}
+#npc-dialog[data-plain] .dialog-copy {
+  grid-area: 1/1;
+  min-height: 0;
+  padding: 1rem;
+}
+#npc-dialog[data-plain] .dialog-portrait {
+  display: none;
+}
+@media (max-width: 550px) {
+  #menu:has(#menu-actions:not([hidden])) {
+    align-items: flex-start;
+    justify-content: center;
+    background: linear-gradient(90deg, #0c1326ef, #0c132698 64%, #0c132635);
+  }
+  #menu .title-actions button {
+    min-height: 2.4rem;
+  }
+}
+@media (max-height: 585px) {
+  #menu:has(#menu-actions:not([hidden])) {
+    justify-content: safe center;
+    padding-block: 0.85rem;
+  }
+  #menu > #menu-title {
+    font-size: clamp(2.15rem, 9.2vh, 4.4rem);
+  }
+  #menu .title-actions {
+    gap: 0.08rem;
+  }
+  #menu .title-actions button {
+    min-height: 1.65rem;
+    padding-block: 0.3rem;
+  }
+  #menu .menu-hint {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #game-fade[data-fading] {
+    display: none;
+  }
+  #menu .title-actions button {
+    transition: none;
+  }
+}

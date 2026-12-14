@@ -25,7 +25,6 @@ export function createEnemies({
   fx,
   cast,
   rosterKinds,
-  trainingRoster,
   audio,
   hud,
   onPlayerHit,
@@ -51,7 +50,9 @@ export function createEnemies({
   const attackTokens = new Set();
   const candidates = [];
   const hazards = createBossHazards(scene);
-  let training = true;
+  let arenaWave = 0;
+  const normalRules = { health: 1, damage: 1, speed: 1 };
+  let waveRules = normalRules;
 
   function warningMesh(geometry, color) {
     const mesh = new THREE.Mesh(
@@ -111,6 +112,7 @@ export function createEnemies({
     };
     physics.register(enemy, enemy.boss ? 2.7 : Math.max(1.62, enemy.r * 2 + 0.12));
     enemies.push(enemy);
+    return enemy;
   }
 
   for (const [kind, count] of rosterKinds) {
@@ -124,7 +126,8 @@ export function createEnemies({
     enemy.previous.copy(enemy.pos);
     enemy.vel.set(0, 0, 0);
     enemy.grounded = true;
-    enemy.hp = enemy.mhp = Math.round(enemy.spec.health * (training ? 1.18 : 1));
+    const healthBonus = enemy.boss ? (arenaWave > 0 ? 0.12 : 0) : 0.05 * arenaWave;
+    enemy.hp = enemy.mhp = Math.round(enemy.spec.health * (1 + healthBonus) * waveRules.health);
     enemy.dead = enemy.stun = enemy.vulnerable = enemy.flash = enemy.jg = 0;
     enemy.pressure = enemy.pressureWindow = enemy.poise = 0;
     enemy.phase = 1;
@@ -148,8 +151,9 @@ export function createEnemies({
     enemy.m.g.visible = enemy.bar.visible = enemy.ring.visible = enemy.line.visible = false;
   }
 
-  function setRoster(spawns, respawning = false) {
-    training = respawning;
+  function setRoster(spawns, wave = 0, rules = normalRules) {
+    arenaWave = wave;
+    waveRules = rules;
     hazards.clear();
     player.lock = null;
     for (const projectile of shots) {
@@ -158,21 +162,9 @@ export function createEnemies({
     }
     for (const enemy of enemies) deactivate(enemy);
     spawns.forEach(({ kind, x, y = 0, z }, index) => {
-      const candidate = enemies.find((enemy) => enemy.kind === kind && !enemy.active);
-      if (!candidate) throw new Error(`Sem espaço para o arquétipo ${kind}.`);
+      const candidate = enemies.find((enemy) => enemy.kind === kind && !enemy.active) ?? allocate(kind);
       reset(candidate, x, y, z, (index % 4) * 0.24);
     });
-  }
-
-  function spawnTraining() {
-    setRoster(trainingRoster, true);
-  }
-
-  function respawn(enemy) {
-    const { x, y, z } = enemy.home;
-    if (enemy.home.distanceToSquared(player.pos) < 11 ** 2 ||
-        enemies.some((other) => other.hp > 0 && other.pos.distanceToSquared(enemy.home) < 2 ** 2)) return;
-    reset(enemy, x, y, z, 1);
   }
 
   function sound(enemy, name) {
@@ -188,7 +180,7 @@ export function createEnemies({
     if (canParry && deflect?.(enemy)) return;
     if (evade()) return;
     if (player.inv > 0) return;
-    onPlayerHit({ pos: source, damage: amount * (training ? 1.15 : 1) });
+    onPlayerHit({ pos: source, damage: amount * (1 + 0.035 * arenaWave) * waveRules.damage });
   }
 
   const boltGeometry = new THREE.OctahedronGeometry(0.25);
@@ -342,7 +334,7 @@ export function createEnemies({
       const priority = attackPriority(enemy);
       if (priority !== null) candidates.push({ enemy, priority });
     }
-    const remaining = MAX_ATTACKS + Number(live >= (training ? 4 : 5)) - attacking;
+    const remaining = MAX_ATTACKS + Number(live >= (arenaWave >= 3 ? 4 : 5)) - attacking;
     if (remaining <= 0) return;
     candidates.sort((a, b) => b.priority - a.priority);
     for (let i = 0; i < Math.min(remaining, candidates.length); i++) attackTokens.add(candidates[i].enemy);
@@ -352,15 +344,14 @@ export function createEnemies({
     if (!enemy.active) return;
     if (enemy.hp <= 0) {
       enemy.dead -= dt;
-      if (training && enemy.dead <= 0) respawn(enemy);
-      else if (enemy.dead > 0) {
+      if (enemy.dead > 0) {
         approach(enemy.vel, 0, 0, 16 * dt);
         physics.move(enemy, dt, 1);
       }
       return;
     }
     const distance = Math.max(0.001, distanceToPlayer(enemy));
-    if (training && distance > 52 && !enemy.pattern && enemy.stun <= 0) return;
+    if (arenaWave && distance > 52 && !enemy.pattern && enemy.stun <= 0) return;
     const dx = player.pos.x - enemy.pos.x,
       dz = player.pos.z - enemy.pos.z;
     enemy.flash -= dt;
@@ -393,12 +384,13 @@ export function createEnemies({
       enemy.cooldown -= dt;
       enemy.jumpCooldown -= dt;
       const ranged = enemy.kind === 'gunner' || enemy.kind === 'wisp';
-      const wanted = ranged ? 9.5 : enemy.boss ? 5 : 2.7;
-      const range = ranged || training ? 34 : 25;
+      const wanted = ranged ? 9.5 : enemy.kind === 'levi' ? 1.55 : enemy.boss ? 5 : 2.7;
+      const range = ranged || arenaWave ? 34 : 25;
       const dir = routeAround(enemy, dx, dz, distance);
-      let pace = distance > wanted + 1 && distance < range ? enemy.spec.speed : 0;
+      const speed = enemy.spec.speed * waveRules.speed;
+      let pace = distance > wanted + 1 && distance < range ? speed : 0;
       if ((ranged || enemy.kind === 'assassin') && distance < (ranged ? 6 : 3.6))
-        pace = -enemy.spec.speed * 0.75;
+        pace = -speed * 0.75;
       if (enemy.vulnerable > 0 && enemy.guard) pace *= 0.35;
       if (pace === 0 && !enemy.boss && distance < wanted + 0.8) {
         dir.set((dz / distance) * enemy.side, 0, (-dx / distance) * enemy.side);
@@ -493,7 +485,7 @@ export function createEnemies({
   function drawEnemy(enemy, dt, alpha) {
     const pattern = enemy.pattern;
     const visible = enemy.active && (enemy.hp > 0 || enemy.dead > 1.84) &&
-      (!training || distanceToPlayer(enemy) < 64);
+      (!arenaWave || distanceToPlayer(enemy) < 64);
     const windup = enemy.hp > 0 && pattern && enemy.t < enemy.wind;
     const wave = enemy.hp > 0 && pattern === 'wave' && !windup && enemy.t - enemy.wind <= activeWindow(enemy);
     const ranged = pattern === 'bolt' || pattern === 'volley';
@@ -561,7 +553,6 @@ export function createEnemies({
 
   return {
     setRoster,
-    spawnTraining,
     get liveCount() {
       return enemies.filter((enemy) => enemy.active && enemy.hp > 0).length;
     },

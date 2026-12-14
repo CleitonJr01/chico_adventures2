@@ -1,3 +1,5 @@
+import { cityBounds, citySpawn } from './planned-city';
+
 const KEY = 'chico.distrito.v1';
 
 export interface Records {
@@ -43,21 +45,30 @@ export type CheckpointPoint = (typeof checkpointPoints)[number];
 
 export interface RouteCheckpoint {
   chapter?: string;
-  point: CheckpointPoint;
+  point: CheckpointPoint | 'manual';
   seconds: number;
   deaths: number;
   found: boolean;
   score: number;
   peak: string;
+  manual?: { index: number; at: [number, number, number]; engaging: boolean; talked: number };
+}
+
+function validStats(save: Pick<RouteCheckpoint, 'seconds' | 'deaths' | 'score' | 'peak'>) {
+  return [save.seconds, save.deaths, save.score].every((value) => Number.isFinite(value) && value >= 0) &&
+    ['D', 'C', 'B', 'A', 'S', 'SS', 'SSS'].includes(save.peak);
 }
 
 export function readCheckpoint(): RouteCheckpoint | null {
   try {
     const save = JSON.parse(localStorage.getItem(CHECKPOINT_KEY) ?? 'null');
-    if (!save || !checkpointPoints.includes(save.point)) return null;
-    if (![save.seconds, save.deaths, save.score].every((value) => Number.isFinite(value) && value >= 0))
-      return null;
-    if (!['D', 'C', 'B', 'A', 'S', 'SS', 'SSS'].includes(save.peak)) return null;
+    if (!save || !validStats(save)) return null;
+    if (save.point === 'manual') {
+      const manual = save.manual;
+      if (!manual || !Number.isInteger(manual.index) || manual.index < 0 ||
+        !Array.isArray(manual.at) || manual.at.length !== 3 || !manual.at.every(Number.isFinite) ||
+        typeof manual.engaging !== 'boolean' || ![0, 1, 2].includes(manual.talked)) return null;
+    } else if (!checkpointPoints.includes(save.point)) return null;
     return { ...save, found: save.found === true };
   } catch {
     return null;
@@ -68,8 +79,83 @@ export function saveCheckpoint(value: RouteCheckpoint | null) {
   try {
     if (value) localStorage.setItem(CHECKPOINT_KEY, JSON.stringify(value));
     else localStorage.removeItem(CHECKPOINT_KEY);
+    return true;
   } catch {
-    /* Os pontos de retorno continuam disponíveis durante a sessão. */
+    return false;
+  }
+}
+
+const ARENA_KEY = 'chico.origens.arena.v1';
+const CITY_KEY = 'chico.origens.city.v2';
+const OLD_CITY_KEY = 'chico.origens.city.v1';
+const PROLOGUE_KEY = 'chico.origens.prologue.v3';
+
+export function readPrologueCompleted() {
+  try {
+    return localStorage.getItem(PROLOGUE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function savePrologueCompleted() {
+  try {
+    localStorage.setItem(PROLOGUE_KEY, '1');
+  } catch {
+    /* A sessão pode continuar sem armazenamento. */
+  }
+}
+
+export function readCityCheckpoint(): [number, number, number] | null {
+  try {
+    const point = JSON.parse(localStorage.getItem(CITY_KEY) ?? 'null');
+    if (Array.isArray(point) && point.length === 3 && point.every(Number.isFinite) &&
+      point[1] >= 0 && point[1] < 40 && point[0] >= cityBounds.minX && point[0] <= cityBounds.maxX &&
+      point[2] >= cityBounds.minZ && point[2] <= cityBounds.maxZ) return point as [number, number, number];
+    const previous = JSON.parse(localStorage.getItem(OLD_CITY_KEY) ?? 'null');
+    if (Array.isArray(previous) && previous.length === 3 && previous.every(Number.isFinite)) return [...citySpawn];
+  } catch { /* The city can be played without local storage. */ }
+  return null;
+}
+
+export function saveCityCheckpoint(point: readonly [number, number, number]) {
+  try {
+    localStorage.setItem(CITY_KEY, JSON.stringify(point));
+    return true;
+  } catch {
+    return false;
+  }
+}
+export type ArenaSnapshot = Pick<RouteCheckpoint, 'seconds' | 'deaths' | 'score' | 'peak'> & {
+  chapter: string; seed: number; wave: number; hp: number;
+  cards: [string, number][]; items: string[]; draws: number;
+};
+
+export function readArenaCheckpoint(): ArenaSnapshot | null {
+  try {
+    const save = JSON.parse(localStorage.getItem(ARENA_KEY) ?? 'null');
+    if (!save || !validStats(save) || typeof save.chapter !== 'string' ||
+      !Number.isInteger(save.seed) || save.seed < 0 || save.seed > 0xffffffff ||
+      !Number.isInteger(save.wave) || save.wave < 1 || save.wave > 6 ||
+      !Number.isInteger(save.draws) || save.draws < 0 || save.draws > (save.wave - 1) * 3 ||
+      !Number.isFinite(save.hp) || save.hp <= 0 || !Array.isArray(save.cards) ||
+      !save.cards.every((card: unknown) => Array.isArray(card) && card.length === 2 &&
+        typeof card[0] === 'string' && Number.isInteger(card[1]) && card[1] > 0) ||
+      !Array.isArray(save.items) || save.items.length > 3 ||
+      !save.items.every((item: string) => ['kit', 'pulse', 'spring', 'boost', 'shield'].includes(item))) return null;
+    return save;
+  } catch {
+    return null;
+  }
+}
+
+export function saveArenaCheckpoint(value: ArenaSnapshot | null) {
+  try {
+    if (value) localStorage.setItem(ARENA_KEY, JSON.stringify(value));
+    else localStorage.removeItem(ARENA_KEY);
+    return true;
+  } catch {
+    return false;
   }
 }
 

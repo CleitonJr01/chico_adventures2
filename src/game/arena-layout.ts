@@ -1,3 +1,5 @@
+import type { ClimbRoute } from './signal-hub';
+
 export interface Platform {
   x: number;
   z: number;
@@ -8,6 +10,8 @@ export interface Platform {
   base?: number;
   hidden?: boolean;
   parkour?: boolean;
+  building?: 'home' | 'market' | 'pier';
+  facing?: import('./city-frontage').Facing;
   surface?: 'concreto' | 'metal';
 }
 
@@ -30,8 +34,15 @@ export interface Ramp {
 export interface Rail {
   start: readonly [number, number, number];
   end: readonly [number, number, number];
+  sag?: number;
 }
 export interface ArenaLayout {
+  urban?: boolean;
+  cityPlan?: import('./planned-city').CityPlan;
+  districts?: readonly import('./city-districts').CityDistrict[];
+  avenues?: readonly import('./city-connections').Avenue[];
+  frontageWalks?: readonly {from:readonly [number,number];to:readonly [number,number];width:number}[];
+  climbs?: readonly ClimbRoute[];
   radius: number;
   playerSpawn: readonly [x: number, y: number, z: number];
   enemySpawns: readonly (readonly [x: number, z: number])[];
@@ -39,6 +50,7 @@ export interface ArenaLayout {
   jumpPads: readonly JumpPad[];
   ramps?: readonly Ramp[];
   rails?: readonly Rail[];
+  streets?: readonly import('./city-layout').StreetTile[];
 }
 
 const platforms: [x: number, z: number, width: number, depth: number, height: number, zone: number][] = [

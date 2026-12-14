@@ -3,8 +3,10 @@ from math import sin, cos, pi, sqrt
 from pathlib import Path
 import json
 import struct
+import sys
 
 OUT = Path(__file__).resolve().parents[1] / 'src/assets/elenco.glb'
+CIVILIANS_OUT = OUT.with_name('civis.glb')
 BONES = [
     ('hips', None, (0,.36,.012)), ('torso','hips',(0,.42,.012)), ('head','torso',(0,.65,.012)),
     ('sL','torso',(.155,.595,.012)), ('eL','sL',(.177,.50,.012)), ('sR','torso',(-.155,.595,.012)),
@@ -119,28 +121,65 @@ def face(m,skin,hair,cap=None,mask=None):
         for x,y,z,w in [(-.08,.846,.052,.06),(.07,.854,.055,.066),(0,.895,.036,.065),(.085,.815,-.039,.055),(-.074,.881,-.031,.06)]:
             m.bead('head',x,y,z,w,.055,.055,hair,6)
 
+def chiconerd():
+    m = Mesh()
+    gold, ink, ivory, red, violet = '#ffc42a', '#19121e', '#fff1ff', '#eb2540', '#9264b7'
+    pants(m, ink, '#342638', '#2b1e30', '#e0a72f', .91)
+    m.loft('torso', [(.345,0,0,.117,.076),(.46,0,0,.138,.091),(.57,0,0,.158,.105),
+                     (.625,0,0,.096,.077)], ivory, 8)
+    m.loft('torso', [(.61,0,.005,.066,.065),(.668,0,.005,.068,.061)], gold, 8)
+    for sign, side in ((1,'L'),(-1,'R')):
+        shoulder, elbow, hand = 's'+side, 'e'+side, 'h'+side
+        m.loft(shoulder, [(.50,sign*.174,0,.054,.053),(.58,sign*.158,0,.063,.062),
+                          (.626,sign*.144,0,.043,.043)], ivory, 8)
+        m.loft(elbow, [(.417,sign*.199,.007,.035,.037),(.491,sign*.174,0,.045,.045),
+                       (.516,sign*.176,0,.046,.043)], gold, 8)
+        m.bead(hand, sign*.20,.403,.012,.045,.039,.044, gold, 8)
+        x = sign*.095
+        m.panel('torso',x,.495,.101,.036,.226,ink,sign*.035)
+        m.panel('torso',x,.43,.104,.042,.028,'#514561')
+        # As alças também atravessam os ombros e ficam visíveis na câmera de costas.
+        m.quad((x+.019,.378,-.076),(x-.019,.378,-.076),
+               (x-.028,.585,-.096),(x+.010,.585,-.096),'torso',ink)
+        m.loft('torso', [(.573,x,0,.022,.096),(.607,x,0,.022,.079),
+                          (.63,x,0,.016,.024)],ink,8)
+        m.panel('torso',sign*.041,.587,.111,.072,.066,red,-sign*.024)
+    m.bead('torso',0,.59,.118,.025,.026,.016,'#bd152b',8)
+    m.loft('head', [(.645,0,.006,.068,.065),(.687,0,.012,.136,.115),(.77,0,.012,.166,.126),
+                    (.911,0,.008,.153,.122),(.970,0,.004,.095,.081),(.993,0,.004,.043,.040)],gold,8,.14)
+    for sign in (-1,1):
+        x = sign*.079
+        m.loft('head', [(.775,sign*.137,-.008,.024,.103),(.817,sign*.139,-.009,.025,.103)],ink,8)
+        m.panel('head',x,.814,.145,.135,.103,ink,-sign*.01)
+        m.panel('head',x,.814,.147,.105,.074,'#fff0ff',-sign*.01)
+        m.panel('head',x,.884,.119,.078,.024,ink,sign*.012)
+        coords = [(-.029,.016),(-.017,.028),(.016,.028),(.033,.014),(.033,-.013),
+                  (.013,-.025),(-.010,-.025),(-.019,-.012),(-.015,.006),(.006,.009),(.012,-.003),(.003,-.010)]
+        for (ax,ay),(bx,by) in zip(coords,coords[1:]):
+            length = sqrt((bx-ax)**2+(by-ay)**2)
+            dx,dy = -(by-ay)*.005/length,(bx-ax)*.005/length
+            a,b = x+ax,.814+ay
+            c,d = x+bx,.814+by
+            m.quad((a+dx,b+dy,.150),(a-dx,b-dy,.150),
+                   (c-dx,d-dy,.150),(c+dx,d+dy,.150),'head',violet)
+        for i in range(3):
+            m.panel('head', sign*(.098+i*.013), .744+(i%2)*.012,.116-i*.004,.013,.013,'#aa4e18')
+        m.panel('head',sign*.018,.708,.116,.031,.031,ivory)
+    m.panel('head',0,.815,.148,.037,.025,ink)
+    return m
+
 def runner(kind):
+    if kind == 'chico':
+        return chiconerd()
     m=Mesh()
     combinations={
-      'chico':('#d39a51','#32575c','#ad5872','#354957','#586467','#294852','#c8936c','#312638',None,None),
       'lia':('#489eac','#d6ac70','#ce745e','#394c61','#576779','#34424a','#a96d51','#302e45','#357e96',None),
       'nox':('#746187','#46555f','#e487a9','#354255','#80799c','#392e51','#bd8a75','#252536',None,'#555466'),
       'dora':('#495d71','#e1ca9a','#98b8af','#3d4c57','#6b8383','#293d4c','#986349','#4c3650','#7a5550',None),
     }
     j,s,t,p,k,b,sk,h,cap,mask=combinations[kind]
     pants(m,p,k,b,t); body(m,j,s,t); face(m,sk,h,cap,mask)
-    if kind=='chico':
-        # Uma alça transversal, rádio portátil e fones de dois tons.
-        m.panel('torso',.017,.502,.113,.023,.213,INK,.145)
-        m.loft('hips',[(.313,-.123,.065,.033,.032),(.334,-.125,.073,.044,.037),(.388,-.123,.077,.042,.036),
-             (.402,-.126,.069,.032,.029)],'#2b4c57',7)
-        m.panel('hips',-.126,.37,.115,.052,.029,'#8ee2c5')
-        for sign in (-1,1):
-            m.bead('head',sign*.116,.737,.005,.025,.052,.045,INK,8)
-            m.bead('head',sign*.135,.737,.005,.012,.04,.035,'#d88091',8)
-            m.bead('head',sign*.140,.735,.005,.006,.018,.019,GOLD,6)
-        m.bead('head',-.045,.827,.089,.07,.036,.026,'#4b3248',6)
-    elif kind=='lia':
+    if kind=='lia':
         m.panel('torso',-.03,.431,.111,.19,.112,'#63838b',-.04)
         m.loft('torso',[(.376,.095,-.102,.071,.040),(.458,.095,-.11,.085,.041),(.514,.093,-.096,.057,.038)],'#9b6a4c',8)
         m.bead('head',.091,.691,-.03,.032,.078,.048,h,7)
@@ -234,7 +273,109 @@ def machine(kind):
         for sign in (-1,1): m.bead('head',sign*.11,.825,-.017,.036,.069,.031,key,6)
     return m
 
-def save():
+def civilian(kind):
+    profiles = {
+        'menino': ('#d82724', '#2852a2', '#4d240e', '#ffb554', '#cc272a', 'shorts'),
+        'menina': ('#ed51ad', '#c91f69', '#562611', '#ffc078', '#dd409b', 'skirt'),
+        'adulto': ('#247352', '#a48b67', '#2a2118', '#ffb759', '#242633', 'pants'),
+        'adulta': ('#7a4fa7', '#423446', '#662e19', '#ffc16b', '#30232a', 'skirt'),
+        'idoso': ('#59412e', '#534536', '#918786', '#ffb965', '#33261f', 'pants'),
+        'idosa': ('#a53c47', '#bca071', '#9d9690', '#ffc274', '#4e3527', 'skirt'),
+    }
+    shirt, bottom, hair, skin, shoes, clothes = profiles[kind]
+    young = kind in ('menino', 'menina')
+    older = kind in ('idoso', 'idosa')
+    elder_man = kind == 'idoso'
+    m = Mesh()
+    ivory, eye = '#f1e3ce', '#201626'
+    shoulders = .129 if young else .145
+    m.loft('torso', [(.352,0,0,.105,.075),(.436,0,0,.114,.09),(.54,0,0,shoulders,.078),
+                    (.607,0,0,.092,.063)], shirt, 8)
+    m.loft('torso', [(.55,0,.009,.055,.059),(.644,0,.009,.057,.052)], skin, 7)
+    if kind in ('adulto', 'idoso', 'idosa'):
+        collar = '#d9c7a9' if older else '#1c5b47'
+        for sign in (-1, 1):
+            front = (sign*.078,.548,.084)
+            top = (sign*.055,.599,.068)
+            left, right = (top, front) if sign < 0 else (front, top)
+            m.triangle((0,.561,.081), left, right, 'torso', collar)
+        if older:
+            for y in (.477, .51):
+                m.panel('torso', 0, y, .092, .013, .015, '#e3c6a5')
+
+    m.loft('hips', [(.304,0,0,.112,.071),(.367,0,0,.117,.082)], bottom, 8)
+    if clothes == 'skirt':
+        m.loft('hips', [(.203,0,0,.14,.104),(.273,0,0,.12,.086),(.377,0,0,.109,.076)], bottom, 8)
+
+    for sign, side in ((1,'L'),(-1,'R')):
+        shoulder, elbow, hand = 's'+side, 'e'+side, 'h'+side
+        hip, knee = 'hp'+side, 'kn'+side
+        sleeve = '#b5a28c' if elder_man else shirt
+        sleeve_end = .474 if older else .518
+        m.loft(shoulder, [(sleeve_end,sign*.166,0,.05,.048),(.566,sign*.143,0,.063,.056),
+                          (.604,sign*.134,0,.043,.04)], sleeve, 7)
+        m.loft(elbow, [(.391,sign*.207,.008,.037,.044),(.467,sign*.18,0,.045,.047),
+                       (sleeve_end+.017,sign*.166,0,.047,.047)], skin, 7)
+        m.bead(hand, sign*.207, .392, .015, .048, .042, .043, skin, 6)
+        lower = bottom if clothes == 'pants' else skin
+        if clothes == 'skirt':
+            m.loft(hip, [(.17,sign*.085,0,.051,.049),(.204,sign*.084,0,.053,.052),
+                         (.232,sign*.077,0,.039,.041)], skin, 7)
+        else:
+            m.loft(hip, [(.17,sign*.085,0,.054,.049),(.253,sign*.085,0,.067,.06),
+                         (.343,sign*.072,0,.068,.071)], bottom, 7)
+        if clothes == 'shorts':
+            m.loft(hip, [(.196,sign*.086,.003,.061,.058),(.267,sign*.078,0,.067,.066)], bottom, 7)
+        m.loft(knee, [(.043,sign*.101,0,.04,.048),(.135,sign*.101,0,.055,.052),
+                      (.199,sign*.095,0,.056,.059)], lower, 7)
+        if young:
+            m.loft(knee, [(.032,sign*.103,0,.046,.046),(.079,sign*.103,0,.047,.05)], ivory, 7)
+        m.loft(knee, [(0,sign*.105,.03,.069,.089),(.022,sign*.105,.033,.073,.095),
+                      (.041,sign*.105,.02,.065,.086)], ivory if young else shoes, 8)
+        m.loft(knee, [(.035,sign*.105,.036,.071,.092),(.065,sign*.105,.033,.065,.083),
+                      (.092,sign*.101,.009,.046,.056)], shoes, 8)
+
+    # Angular face with room for ears, hairlines and the tall eyes from the civilian sheet.
+    head_width = .166 if young else .158
+    m.loft('head', [(.604,0,.018,.066,.07),(.657,0,.025,.138,.099),
+                    (.722,0,.02,head_width,.127),(.838,0,.017,head_width,.121),
+                    (.908,0,.005,.112,.095),(.931,0,0,.078,.062)], skin, 8, .045)
+    for sign in (-1, 1):
+        m.bead('head', sign*.148, .728, -.005, .035, .032, .037, skin, 6)
+        if kind != 'menino':
+            x = sign*.054
+            m.panel('head', x, .778, .15, .024, .061, eye)
+            m.panel('head', x, .827, .148, .039, .012, hair, sign*.012)
+    if kind != 'menino' and not elder_man:
+        m.panel('head', 0, .692, .134, .037, .009, '#b56b49')
+
+    long_hair = kind in ('menina', 'adulta', 'idosa')
+    m.loft('head', [(.682 if long_hair else .74,0,-.059,.095,.071),
+                    (.793,0,-.038,.156,.096),(.88,0,-.017,.173,.13),
+                    (.95,0,-.01,.142,.108),(.98,0,-.02,.068,.067)], hair, 7, .07)
+    for x0, x1, y in [(-.16,-.105,.795),(-.113,-.043,.842),(-.052,.035,.812),(.028,.102,.855),(.085,.168,.791)]:
+        # Each lock narrows to its own point instead of forming a uniform fringe.
+        m.quad((x0,.923,.086),(x0*.71+ x1*.29,y,.146),
+               (x1,.874,.135),(x1,.942,.078),'head',hair)
+    if kind == 'menina':
+        m.bead('head', -.153, .878, -.096, .041, .037, .038, '#f756bd', 6)
+        m.loft('head', [(.646,-.20,-.08,.021,.039),(.719,-.216,-.103,.054,.048),
+                        (.844,-.176,-.094,.067,.062),(.894,-.153,-.078,.041,.041)], hair, 6)
+    elif kind == 'adulta':
+        for sign in (-1, 1):
+            m.loft('head', [(.64,sign*.13,-.027,.068,.074),(.723,sign*.142,-.019,.044,.088),
+                            (.861,sign*.127,0,.049,.091)], hair, 6)
+    elif kind == 'idosa':
+        m.bead('head', .012, .975, -.081, .087, .068, .073, '#b8afa7', 7)
+        m.loft('head',[(.91,.012,-.084,.079,.065),(.93,.012,-.084,.078,.064)], '#803245', 7)
+    elif elder_man:
+        for sign in (-1, 1):
+            m.bead('head', sign*.029, .698, .132, .044, .025, .032, '#9a8e83', 6)
+            m.bead('head', sign*.142, .824, -.003, .034, .066, .074, hair, 6)
+    return m
+
+
+def save(models=None, output=OUT):
     root={'asset':{'version':'2.0','generator':'Distrito do Sinal / offline cast generator'},
           'scene':0,'scenes':[{'nodes':[]}],'nodes':[],'meshes':[],'skins':[],'bufferViews':[],
           'accessors':[],'materials':[{'name':'Paleta BIT facetada','pbrMetallicRoughness':{'metallicFactor':0,'roughnessFactor':.96},'doubleSided':False}]}
@@ -252,8 +393,11 @@ def save():
         root['accessors'].append(value)
         return len(root['accessors'])-1
 
-    for kind in ('chico','lia','dora','nox',*PALETTES):
-        model=runner(kind) if kind in ('chico','lia','dora','nox') else machine(kind)
+    if models is None:
+        people = ('chico','lia','dora','nox')
+        models = [(kind, runner(kind) if kind in people else machine(kind))
+                  for kind in (*people, *PALETTES)]
+    for kind, model in models:
         vertices=len(model.positions)//3
         mins=[min(model.positions[i::3]) for i in range(3)]
         maxs=[max(model.positions[i::3]) for i in range(3)]
@@ -286,7 +430,12 @@ def save():
     packed+=b' '*((-len(packed))%4)
     bin+=b'\0'*((-len(bin))%4)
     blob=struct.pack('<4sII',b'glTF',2,28+len(packed)+len(bin))+struct.pack('<I4s',len(packed),b'JSON')+packed+struct.pack('<I4s',len(bin),b'BIN\0')+bin
-    OUT.write_bytes(blob)
+    output.write_bytes(blob)
     print(f'{len(root["meshes"])} personagens articulados, {len(blob):,} bytes')
 
-if __name__=='__main__': save()
+if __name__=='__main__':
+    if sys.argv[1:] == ['civilians']:
+        save([(kind, civilian(kind)) for kind in ('menino', 'menina', 'adulto', 'adulta', 'idoso', 'idosa')],
+             CIVILIANS_OUT)
+    else:
+        save()

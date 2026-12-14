@@ -1,134 +1,227 @@
-import { Vector3 as V3, Mesh, OctahedronGeometry, MeshBasicMaterial } from 'three';
-import { clamp, lerpAngle as aLerp } from '../engine/math';
+import { CatmullRomCurve3, Mesh, MeshBasicMaterial, OctahedronGeometry, Vector3 } from 'three';
+import { clamp, lerpAngle } from '../engine/math';
+
+export const cameraTuning = {
+  minPitch: -0.26,
+  maxPitch: 1.08,
+  baseFov: 70,
+  maxFov: 85,
+  baseDistance: 4.45,
+  speedDistance: 2.1,
+  yawDamping: 28,
+  pitchDamping: 21,
+  collisionRelease: 5,
+  maxLookAhead: 2.6,
+  recenterAfter: 2.1,
+};
+
+const weight = (rate, dt) => 1 - Math.exp(-rate * dt);
+const smooth = (value, target, rate, dt) => value + (target - value) * weight(rate, dt);
+const worldUp = new Vector3(0, 1, 0);
 
 export function createCameraController({
   scene,
-  camera: C,
-  player: P,
-  controls,
+  camera,
+  player,
   physics,
   settings = { motion: 0.65, sensitivity: 1 },
   worldRadius = 92,
+  tour,
 }) {
+  const tune = cameraTuning;
   const view = {
     yaw: 0,
-    pitch: 0.14,
+    pitch: 0.15,
     roll: 0,
     shake: 0,
     fovKick: 0,
     fovBoost: 0,
     dip: 0,
-    focus: P.pos.clone(),
+    focus: player.pos.clone().addScaledVector(worldUp, 1.25),
   };
-  view.focus.y += 1.5;
   const mark = new Mesh(new OctahedronGeometry(0.22), new MeshBasicMaterial({ color: 0xff4d5e }));
   mark.visible = false;
   scene.add(mark);
-  function camStep(rdt) {
-    const renderPosition = P.m.g.position;
-    if (controls.held('camL')) view.yaw += 2.6 * rdt;
-    if (controls.held('camR')) view.yaw -= 2.6 * rdt;
-    if (controls.held('camU')) view.pitch = Math.max(-0.1, view.pitch - 1.5 * rdt);
-    if (controls.held('camD')) view.pitch = Math.min(1.2, view.pitch + 1.5 * rdt);
-    const T = P.lock && P.lock.hp > 0 ? P.lock : null;
-    if (P.lock && !T) P.lock = null;
-    if (T) {
-      view.yaw = aLerp(view.yaw, Math.atan2(P.pos.x - T.pos.x, P.pos.z - T.pos.z), 1 - Math.exp(-6 * rdt));
-      view.pitch += (0.16 - view.pitch) * (1 - Math.exp(-3 * rdt));
+
+  const desired = new Vector3();
+  const target = new Vector3();
+  const origin = new Vector3();
+  const lookAhead = new Vector3();
+  const pivot = new Vector3();
+  const velocity = new Vector3();
+  const source = tour?.eye ?? [
+    [18, 14, 41],
+    [-32, 21, 28],
+    [-worldRadius * 0.35, 22, -14],
+    [1, 25, -47],
+    [34, 19, -24],
+    [34, 11, 29],
+  ];
+  const aims = tour?.look ?? [
+    [1, 4, 13],
+    [-5, 6, 2],
+    [-12, 8, -13],
+    [0, 4, -24],
+    [12, 5, -7],
+    [12, 5, 23],
+  ];
+  const eyeCurve = new CatmullRomCurve3(
+    source.map((point) => new Vector3(...point)),
+    true,
+  );
+  const aimCurve = new CatmullRomCurve3(
+    aims.map((point) => new Vector3(...point)),
+    true,
+  );
+
+  let yawInput = 0;
+  let pitchInput = 0.15;
+  let manualAge = 0;
+  let mouseOrbit = false;
+  let clock = 0;
+  let tourClock = 0;
+  let distance = tune.baseDistance;
+  let collisionDistance = tune.baseDistance;
+  let lastMode = null;
+
+  function follow(dt) {
+    const pose = player.m.g.position;
+    const wall = player.st === 'wall';
+    const rail = player.st === 'grind';
+    const slide = ['slide', 'roll'].includes(player.st);
+    const speed = Math.hypot(player.vel.x, player.vel.z);
+    const pace = clamp((speed - 5) / 21, 0, 1);
+    const motion = settings.motion ?? 0.65;
+    let lock = player.lock;
+    if (lock?.hp <= 0) lock = player.lock = null;
+    if (lock && !mouseOrbit) {
+      yawInput = lerpAngle(yawInput, Math.atan2(pose.x - lock.pos.x, pose.z - lock.pos.z), weight(7, dt));
+      pitchInput = smooth(pitchInput, 0.16, 3, dt);
+    } else if (!mouseOrbit && settings.recenter && manualAge > tune.recenterAfter && speed > 6 && !wall && !rail) {
+      yawInput = lerpAngle(yawInput, Math.atan2(-player.vel.x, -player.vel.z), weight(1.35, dt));
     }
-    const k = 1 - Math.exp(-16 * rdt);
-    view.dip *= Math.exp(-7 * rdt);
-    const la = 1 - Math.exp(-4 * rdt);
-    P.lax = (P.lax || 0) + (P.vel.x * (P.st === 'wall' ? 0.11 : 0.075) - (P.lax || 0)) * la;
-    P.laz = (P.laz || 0) + (P.vel.z * (P.st === 'wall' ? 0.11 : 0.075) - (P.laz || 0)) * la;
-    view.focus.x += (renderPosition.x + P.lax - view.focus.x) * k;
-    view.focus.z += (renderPosition.z + P.laz - view.focus.z) * k;
-    view.focus.y += (renderPosition.y + 1.2 - view.dip - view.focus.y) * (1 - Math.exp(-9 * rdt));
-    const pitch = view.pitch + (P.st === 'wall' ? 0.09 : 0);
-    const cp = Math.cos(pitch),
-      dist = P.st === 'wall' ? 5.2 : 5.0;
-    C.position.set(
-      view.focus.x + Math.sin(view.yaw) * cp * dist,
-      Math.max(0.3, view.focus.y + Math.sin(pitch) * dist),
-      view.focus.z + Math.cos(view.yaw) * cp * dist,
+    view.yaw = lerpAngle(view.yaw, yawInput, weight(tune.yawDamping, dt));
+    view.pitch = smooth(view.pitch, pitchInput, tune.pitchDamping, dt);
+
+    // Keep the sweep rooted at the avatar, including when the tracking target leads the player.
+    origin.copy(pose).y += slide ? 0.88 : 1.27;
+    const falling = !player.grounded && player.vel.y < -2;
+    const rising = !player.grounded && player.vel.y > 2;
+    view.dip *= Math.exp(-8 * dt);
+    const verticalLead = falling
+      ? clamp(player.vel.y * 0.026, -0.62, 0)
+      : rising
+        ? clamp(player.vel.y * 0.026, 0, 0.34)
+        : 0;
+    velocity.set(player.vel.x, 0, player.vel.z).multiplyScalar(rail ? 0.16 : 0.105);
+    if (velocity.lengthSq() > tune.maxLookAhead ** 2) velocity.setLength(tune.maxLookAhead);
+    lookAhead.lerp(velocity, weight(rail ? 9 : 5.4, dt));
+    pivot.copy(origin).addScaledVector(lookAhead, 0.28);
+    pivot.lerpVectors(origin, pivot, physics.cameraFraction(origin, pivot));
+    view.focus.x = smooth(view.focus.x, pose.x + lookAhead.x, 16, dt);
+    view.focus.z = smooth(view.focus.z, pose.z + lookAhead.z, 16, dt);
+    view.focus.y = smooth(
+      view.focus.y,
+      origin.y + verticalLead - view.dip * motion,
+      falling ? 8.4 : 11,
+      dt,
+    );
+    // Avoid lingering behind teleports or when an obstacle suddenly pushes the player.
+    if (view.focus.distanceToSquared(origin) > 25) view.focus.copy(origin);
+
+    const pitch = clamp(view.pitch + (wall ? 0.035 : rail ? 0.055 : 0), tune.minPitch, tune.maxPitch);
+    distance = smooth(distance, tune.baseDistance + pace * tune.speedDistance + (rail ? 0.42 : 0), 6, dt);
+    const radial = Math.cos(pitch) * distance;
+    desired.set(
+      pivot.x + Math.sin(view.yaw) * radial,
+      Math.max(0.24, pivot.y + Math.sin(pitch) * distance + (falling ? 0.23 : 0)),
+      pivot.z + Math.cos(view.yaw) * radial,
     );
     if (view.shake > 0) {
-      C.position.x += (Math.random() - 0.5) * view.shake * settings.motion;
-      C.position.y += (Math.random() - 0.5) * view.shake * settings.motion;
-      view.shake = Math.max(0, view.shake - 3 * rdt);
+      const shake = view.shake * (settings.shake ?? motion);
+      desired.x += Math.sin(clock * 99) * shake * 0.45;
+      desired.y += Math.cos(clock * 116) * shake * 0.33;
+      view.shake = Math.max(0, view.shake - dt * 3.2);
     }
-    camCollide(rdt);
-    const lk = view.focus.clone();
-    if (T) lk.lerp(new V3(T.pos.x, T.pos.y + 1, T.pos.z), 0.25);
-    C.lookAt(lk);
-    {
-      const s = Math.sin(view.yaw),
-        c = Math.cos(view.yaw),
-        lat = P.vel.x * c - P.vel.z * s;
-      view.roll +=
-        (clamp(-lat * 0.012 - (P.st === 'dash' ? 0.1 : 0), -0.3, 0.3) - view.roll) * Math.min(1, 8 * rdt);
-      C.rotateZ(view.roll * settings.motion * 0.6);
-    }
-    view.fovKick *= Math.exp(-7 * rdt);
-    view.fovBoost +=
-      (clamp(Math.hypot(P.vel.x, P.vel.z) - 8, 0, 18) * 0.7 - view.fovBoost) * (1 - Math.exp(-4 * rdt));
-    C.fov = 72 + Math.min(12, view.fovKick + view.fovBoost) * settings.motion;
-    C.updateProjectionMatrix();
-    mark.visible = !!T;
-    if (T) {
-      mark.position.copy(T.m.g.position).y += 2.8;
-      mark.rotation.y += 4 * rdt;
+    const orbit = origin.distanceTo(desired);
+    const limit = orbit * physics.cameraFraction(origin, desired);
+    collisionDistance = Math.min(limit, smooth(collisionDistance, limit, tune.collisionRelease, dt));
+    camera.position.lerpVectors(origin, desired, orbit > 0.001 ? collisionDistance / orbit : 0);
+    player.m.g.visible = camera.position.distanceToSquared(origin) > 0.72 ** 2;
+
+    target.copy(view.focus).lerp(origin, clamp(1 - collisionDistance / 2.5, 0, 0.85));
+    if (lock) target.lerp(desired.set(lock.pos.x, lock.pos.y + 1, lock.pos.z), 0.22);
+    camera.lookAt(target);
+    const tilt = wall ? (player.wsd || 1) * 0.087 : rail ? -clamp(view.roll * 0.9, -0.025, 0.025) : 0;
+    view.roll = smooth(view.roll, tilt, 9, dt);
+    camera.rotateZ(view.roll * motion);
+    view.fovKick *= Math.exp(-8 * dt);
+    view.fovBoost = smooth(view.fovBoost, pace * 12.5, 5, dt);
+    setFov(tune.baseFov + Math.min(tune.maxFov - tune.baseFov, view.fovBoost + view.fovKick) * motion);
+    mark.visible = Boolean(lock);
+    if (lock) {
+      mark.position.copy(lock.m.g.position).y += 2.8;
+      mark.rotation.y += 4 * dt;
     }
   }
 
-  const origin = new V3();
-  let collisionFraction = 1;
-  function camCollide(dt) {
-    origin.copy(P.m.g.position).y += 1.25;
-    const limit = physics.cameraFraction(origin, C.position);
-    collisionFraction = Math.min(
-      limit,
-      collisionFraction + (limit - collisionFraction) * (1 - Math.exp(-4 * dt)),
-    );
-    if (collisionFraction > 0.999) collisionFraction = 1;
-    C.position.lerpVectors(origin, C.position, collisionFraction);
-    P.m.g.visible = origin.distanceTo(C.position) > 0.85;
+  function setFov(fov) {
+    if (Math.abs(camera.fov - fov) < 0.015) return;
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
   }
 
-  let menuTime = 0;
-  function menuCamera(dt) {
-    P.m.g.visible = true;
-    mark.visible = false;
-    menuTime += dt;
-    const angle = 0.6 + menuTime * 0.09;
-    const orbit = Math.max(92, worldRadius * 0.86);
-    const height = Math.max(44, worldRadius * 0.44);
-    C.position.set(Math.sin(angle) * orbit, height + Math.sin(menuTime * 0.35) * 3, Math.cos(angle) * orbit);
-    C.lookAt(1.5, 4, -10);
-    C.fov = 52;
-    C.updateProjectionMatrix();
+  function enter(mode) {
+    if (mode === 'play' && lastMode !== 'hold') {
+      view.focus.copy(player.m.g.position).y += 1.25;
+      collisionDistance = distance = tune.baseDistance;
+    }
+    if (mode === 'tour' && lastMode !== 'hold') tourClock = 0;
+    lastMode = mode;
   }
 
   return {
     view,
-    snap() {
-      view.yaw = 0;
-      view.pitch = 0.15;
-      view.focus.copy(P.pos).y += 1.2;
+    snap(yaw = 0) {
+      view.yaw = yawInput = yaw;
+      view.pitch = pitchInput = 0.15;
+      view.focus.copy(player.pos).y += 1.25;
       view.fovBoost = view.fovKick = view.roll = view.shake = view.dip = 0;
-      collisionFraction = 1;
+      lookAhead.set(0, 0, 0);
+      collisionDistance = distance = tune.baseDistance;
     },
-    update(dt, playing) {
-      if (playing) camStep(dt);
-      else menuCamera(dt);
+    update(dt, mode) {
+      clock += dt;
+      if (lastMode !== mode) enter(mode);
+      if (mode === 'hold' || mode === 'off') return;
+      if (mode === 'play') {
+        manualAge = mouseOrbit ? 0 : manualAge + dt;
+        follow(dt);
+      } else {
+        mark.visible = false;
+        player.m.g.visible = true;
+        // A little motion remains even with the effects slider at zero. Reduced motion parks the shot.
+        const reduced =
+          typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+        tourClock += reduced ? 0 : dt;
+        const progress = (tourClock % 57) / 57;
+        eyeCurve.getPointAt(progress, camera.position);
+        aimCurve.getPoint(progress, target);
+        camera.lookAt(target);
+        setFov(55);
+      }
+    },
+    setMouseOrbit(active) {
+      mouseOrbit = active;
     },
     look(dx, dy) {
-      view.yaw -= dx * 0.0024 * settings.sensitivity;
-      view.pitch = clamp(view.pitch + dy * 0.0024 * settings.sensitivity, -0.1, 1.2);
+      yawInput -= dx * 0.0024 * settings.sensitivity;
+      pitchInput = clamp(pitchInput + dy * 0.0024 * settings.sensitivity, tune.minPitch, tune.maxPitch);
+      if (Math.abs(dx) + Math.abs(dy) > 0.01) manualAge = 0;
     },
     resize(width, height) {
-      C.aspect = Math.max(width, 2) / Math.max(height, 2);
-      C.updateProjectionMatrix();
+      camera.aspect = Math.max(width, 2) / Math.max(height, 2);
+      camera.updateProjectionMatrix();
     },
   };
 }

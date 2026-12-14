@@ -1,4 +1,4 @@
-# Chico Adventures 2 · Revisão dos dois briefings
+# Chico Origens · Revisão dos dois briefings
 
 Este relatório registra a entrega anterior à recuperação da identidade visual e à expansão de parkour. A versão atual está descrita em [Campanha do Sinal](campanha.md).
 

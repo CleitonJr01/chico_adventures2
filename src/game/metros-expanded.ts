@@ -115,9 +115,9 @@ const buildings: readonly (readonly [number, number, number, number, number, num
 
 const rails: Rail[] = [
   { start: [109, 11.94, 47.2], end: [109, 0.9, 69.4] },
-  { start: [90.75, 10.94, -42], end: [65.5, 1.1, -42] },
+  { start: [90.75, 10.94, -42], end: [65.5, 1.1, -42], sag: 0.65 },
   { start: [-120, 11.94, 60.2], end: [-120, 0.9, 73.6] },
-  { start: [-83.8, 10.94, -60], end: [-58.9, 1.1, -60] },
+  { start: [-83.8, 11.06, -60], end: [-58.9, 1.22, -60], sag: 0.66 },
   { start: [0, 8.24, -44.3], end: [0, 0.95, -23.6] },
 ];
 

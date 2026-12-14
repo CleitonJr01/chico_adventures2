@@ -9,8 +9,9 @@ export function createAudio() {
     vol = 0.7,
     mgain = null,
     mus = 0.6;
-  let soundtrack,
-    currentMusic = 'menu';
+  let soundtrack, scoreBus, radioSource, windGain, windFilter, activePad,
+    currentMusic = ['menu'],
+    musicFocused = true, vibration = true;
   const lastT = {};
   try {
     const v = parseFloat(localStorage.getItem('arena_vol'));
@@ -55,12 +56,26 @@ export function createAudio() {
       mgain = ctx.createGain();
       mgain.gain.value = gm(mus);
       mgain.connect(ctx.destination);
-      soundtrack = createSoundtrack(ctx, mgain, master);
-      soundtrack.mode(currentMusic);
+      scoreBus = ctx.createGain();
+      scoreBus.connect(mgain);
+      soundtrack = createSoundtrack(ctx, scoreBus, master, mgain);
+      soundtrack.mode(...currentMusic);
+      soundtrack.focus(musicFocused);
       soundtrack.start();
       nbuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
       const d = nbuf.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      const wind = ctx.createBufferSource();
+      wind.buffer = nbuf;
+      wind.loop = true;
+      windFilter = ctx.createBiquadFilter();
+      windFilter.type = 'bandpass';
+      windFilter.frequency.value = 450;
+      windFilter.Q.value = .64;
+      windGain = ctx.createGain();
+      windGain.gain.value = 0;
+      wind.connect(windFilter).connect(windGain).connect(master);
+      wind.start();
     }
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     return true;
@@ -110,6 +125,15 @@ export function createAudio() {
     };
   }
   const B = {
+    streetTraffic() {
+      noise('bandpass', 185, 78, .58, .034, .75);
+      tone(79, 51, .44, 'triangle', .021);
+    },
+    streetTalk() {
+      noise('bandpass', 460, 680, .17, .018, 1.8);
+      noise('bandpass', 586, 422, .21, .024, 2.1, .18);
+      noise('bandpass', 475, 550, .13, .011, 1.8, .41);
+    },
     parry() {
       tone(780, 2380, 0.16, 'triangle', 0.14);
       tone(420, 180, 0.24, 'sine', 0.22);
@@ -124,9 +148,9 @@ export function createAudio() {
       tone(326, 302, 0.08, 'triangle', 0.02);
     },
 
-    slide() {
-      noise('bandpass', 1000, 310, 0.25, 0.1, 0.8);
-      tone(96, 53, 0.17, 'triangle', 0.1);
+    slide(rolling) {
+      noise('bandpass', 840, 290, rolling ? 0.14 : 0.26, 0.089, 0.87);
+      tone(rolling ? 122 : 91, 53, 0.13, 'triangle', rolling ? 0.12 : 0.063);
     },
     block() {
       tone(560, 275, 0.1, 'triangle', 0.13);
@@ -242,8 +266,8 @@ export function createAudio() {
       if (h) tone(1200, 2600, 0.07, 'square', 0.06, 0.05);
     },
     dodge() {
-      noise('bandpass', 380, 1500, 0.18, 0.14, 0.8);
-      tone(320, 140, 0.14, 'sine', 0.09);
+      noise('bandpass', 1250, 620, 0.106, 0.095, 1.1);
+      tone(190, 105, 0.075, 'sine', 0.05);
     },
     land(p) {
       noise('lowpass', 900, 110, 0.1 + 0.12 * p, 0.1 + 0.22 * p, 0.8);
@@ -345,9 +369,46 @@ export function createAudio() {
     play,
     setVol,
     setMus,
-    mode(next) {
-      currentMusic = next;
-      soundtrack?.mode(next);
+    wind(speed) {
+      if (!windGain) return;
+      const intensity = clamp((speed - 7) / 20, 0, 1);
+      windGain.gain.setTargetAtTime(intensity * intensity * .115, ctx.currentTime, .24);
+      windFilter.frequency.setTargetAtTime(315 + intensity * 650, ctx.currentTime, .28);
+    },
+    setGamepad(pad, enabled) {
+      vibration = enabled;
+      activePad = pad?.index;
+    },
+    haptic(kind) {
+      if (!vibration || activePad === undefined) return;
+      const actuator = navigator.getGamepads?.()[activePad]?.vibrationActuator;
+      if (!actuator?.playEffect) return;
+      const strength = kind === 'land' ? .30 : kind === 'wall' ? .19 : .13;
+      actuator.playEffect('dual-rumble', {duration:kind === 'land' ? 92 : 56,
+        weakMagnitude:strength, strongMagnitude:strength*.45, startDelay:0}).catch(() => {});
+    },
+    suspend() {
+      if (ctx?.state === 'running') ctx.suspend().catch(() => {});
+    },
+    mode(next, map) {
+      currentMusic = [next, map];
+      musicFocused = true;
+      soundtrack?.mode(next, map);
+    },
+    focusMusic(focused) {
+      musicFocused = focused;
+      soundtrack?.focus(focused);
+    },
+    connectRadio(player) {
+      if (!ensure()) return false;
+      if (!radioSource) {
+        radioSource = ctx.createMediaElementSource(player);
+        radioSource.connect(mgain);
+      }
+      return true;
+    },
+    radioPlaying(value) {
+      if (scoreBus) scoreBus.gain.setTargetAtTime(value ? 0 : 1, ctx.currentTime, 0.13);
     },
     intensity(value, grade = 0, moving = 0) {
       soundtrack?.react(value, grade, moving);

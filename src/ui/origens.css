@@ -1,0 +1,282 @@
+.title-art {
+  aspect-ratio: 2.42;
+  object-fit: cover;
+  mix-blend-mode: screen;
+  filter: none;
+}
+
+#city-period {
+  position: absolute;
+  right: 1rem;
+  bottom: .8rem;
+  padding: .28rem .5rem;
+  color: #f8df99;
+  background: #101528dc;
+  border: 1px solid #a793655c;
+  font: 700 .68rem var(--mono);
+}
+
+#game-hud:has(#npc-dialog:not([hidden])) :is(.vitals, #hint, #waypoint, #city-period) {
+  visibility: hidden;
+}
+body:has(#npc-dialog:not([hidden])) :is(#scan, #game-fade[data-fading]) { z-index: 1; }
+#npc-dialog {
+  position: absolute;
+  left: max(1rem, calc((100vw - 66rem) / 2));
+  right: max(1rem, calc((100vw - 66rem) / 2));
+  bottom: clamp(.9rem, 4.2vh, 2.7rem);
+  display: grid;
+  grid-template-columns: minmax(9rem, 33%) 1fr;
+  align-items: end;
+  isolation: isolate;
+}
+.dialog-portrait {
+  z-index: 1;
+  grid-area: 1 / 1;
+  filter: drop-shadow(-3px 6px 4px #0b0911a6);
+}
+.dialog-face {
+  width: 100%;
+  aspect-ratio: 1;
+  background: no-repeat center bottom / contain;
+}
+.dialog-face canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+}
+.dialog-face[data-speaker='ChicoNerd'] {
+  background-image: url('../assets/menu/chiconerd-expressoes.webp');
+  background-size: 300% 200%;
+  background-position: left top;
+}
+.dialog-face[data-expression='feliz'] { background-position: center top; }
+.dialog-face[data-expression='irritado'] { background-position: right top; }
+.dialog-face[data-expression='surpreso'] { background-position: left bottom; }
+.dialog-face[data-expression='assustado'] { background-position: center bottom; }
+.dialog-face[data-expression='pensativo'] { background-position: right bottom; }
+.dialog-face[data-speaker='Levi Feras'] {
+  background-size: 472% auto;
+  background-position: 7.2% 19%;
+}
+#npc-dialog[data-nami] .dialog-face {
+  aspect-ratio: 1;
+  width: 100%;
+  margin-inline: auto;
+}
+#game-hud[data-prologue='scene'] :is(.vitals, .objective, .style-meter, #waypoint, #hint, #city-period, #interact-prompt, #boss, #msg) {
+  visibility: hidden;
+}
+#game-hud[data-prologue='scene'] #npc-dialog {
+  grid-template-columns: minmax(7rem, min(29%, 32vh)) 1fr;
+}
+#game-hud[data-prologue='scene'] .dialog-copy {
+  padding-left: max(calc(min(29%, 32vh) + 1rem), 8.2rem);
+}
+.dialog-copy {
+  grid-area: 1 / 1 / 2 / 3;
+  min-height: 9.7rem;
+  padding: 1rem 1.15rem .9rem max(34%, 9.5rem);
+  color: #fcf2e3;
+  background: #1c1629f5;
+  border: 2px solid #f8df9b;
+  border-bottom: 5px solid #edb447;
+  box-shadow: 8px 8px 0 #0a0810;
+}
+.dialog-copy strong {
+  color: #ffd65d;
+  font: 700 clamp(.77rem, 2vw, 1.12rem)/1.35 var(--arcade-font);
+}
+.speaker-role {
+  margin-left: .65rem;
+  color: #d9c5ed;
+  font: 700 .7rem var(--mono);
+}
+.dialog-copy p { margin: .55rem 0; line-height: 1.42; }
+.dialog-copy small { color: #aaedcc; }
+.dialog-copy small:empty { display: none; }
+.dialog-next {
+  display: block;
+  margin: .5rem 0 0 auto;
+  border: 1px solid #a9946077;
+  background: #2d243b;
+  padding: .34rem .6rem;
+  color: #ffe29b;
+  font: 700 .72rem var(--mono);
+  pointer-events: auto;
+}
+.dialog-buttons { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .45rem; }
+.dialog-buttons .dialog-next { margin-left: 0; }
+.dialog-buy {
+  margin-top: .5rem;
+  padding: .34rem .6rem;
+  background: #ffd876;
+  color: #241428;
+  border: 0;
+  font: 700 .72rem var(--mono);
+  pointer-events: auto;
+}
+#city-wallet { display: block; margin-top: .4rem; color: #ffdf84; font: 700 .73rem var(--mono); }
+
+#escape-cue {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  bottom: max(1.3rem, 8vh);
+  width: min(27rem, calc(100vw - 2rem));
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+  gap: .66rem;
+  padding: .85rem 1rem;
+  color: #fff4db;
+  background: #1c1629f5;
+  border: 2px solid #ffc65b;
+  box-shadow: 6px 6px 0 #130e1c;
+}
+#escape-cue output { color: #ffd876; font: 700 .73rem var(--mono); }
+#escape-input {
+  padding: .5rem .85rem;
+  background: #ffd876;
+  color: #241428;
+  border: 0;
+  font: 700 .9rem var(--mono);
+  pointer-events: auto;
+}
+.escape-timer { width: 100%; height: .33rem; background: #4b354a; }
+.escape-timer i { display: block; height: 100%; background: #ff9955; }
+
+#chico-phone {
+  --phone-bg: #17233b;
+  --phone-line: #405575;
+  --phone-text: #f7eddc;
+  position: fixed;
+  z-index: 7;
+  right: max(1.3rem, env(safe-area-inset-right));
+  bottom: max(.8rem, env(safe-area-inset-bottom));
+  width: min(23rem, calc(100vw - 1.6rem));
+  max-height: calc(100dvh - 1.5rem);
+  display: flex;
+  flex-direction: column;
+  padding: .55rem .7rem .42rem;
+  border: 4px solid #11121b;
+  background: #393747;
+  color: var(--phone-text);
+  border-radius: 22px 22px 17px 17px;
+  box-shadow: inset 0 0 0 2px #757084, 0 9px #101018, 7px 9px 0 #0a0a12aa;
+  transform: translate(0, calc(100% + 2rem)) rotate(5deg);
+  opacity: 0;
+  transition: transform 240ms cubic-bezier(.2,.8,.26,1), opacity 180ms ease;
+}
+#chico-phone[data-raised] { transform: translate(0, 0); opacity: 1; }
+.phone-hardware, .phone-grip { height: .85rem; display: grid; place-items: center; flex: none; }
+.phone-hardware span, .phone-grip::after {
+  content: '';
+  width: 2rem;
+  height: .22rem;
+  border: 1px solid #12111e;
+  border-radius: 2px;
+  background: #1d1c2b;
+  box-shadow: 0 1px #7c738b;
+}
+.phone-grip { height: 1.15rem; }
+.phone-grip::after { width: 2.5rem; height: .45rem; background: #58556f; }
+.phone-screen {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 0;
+  background: var(--phone-bg);
+  border: 2px solid #12131f;
+  box-shadow: 0 0 0 1px #777883;
+}
+.phone-status, .phone-heading {
+  display: flex;
+  align-items: center;
+  flex: none;
+  justify-content: space-between;
+  padding: .42rem .7rem;
+}
+.phone-status { background: #b6ddc3; color: #142d30; font: 800 .62rem var(--mono); }
+.phone-heading {
+  gap: .4rem;
+  background: #121a31;
+  border-bottom: 1px solid var(--phone-line);
+}
+.phone-heading h2 { margin-right: auto; font: .79rem/1.5 var(--arcade-font); color: #ffe193; }
+#chico-phone button {
+  border: 1px solid var(--phone-line);
+  background: #202e4b;
+  font: 700 .77rem/1.28 var(--mono);
+  min-height: 2rem;
+  padding: .3rem .46rem;
+}
+#chico-phone button:is(:hover, :focus-visible), .radio-import:focus-within {
+  border-color: #b6ddc3;
+  color: #fff3b7;
+  background: #354b64;
+}
+#chico-phone button:disabled { opacity: .48; cursor: default; }
+#phone-back, #phone-close { width: 2rem; font-size: 1.2rem !important; }
+.phone-body {
+  overflow: auto;
+  scrollbar-color: #829eb1 #1d2d47;
+  min-height: 0;
+  height: min(19rem, calc(100dvh - 9.2rem));
+  padding: .72rem;
+  background-image: repeating-linear-gradient(transparent 0 5px, #0001 5px 6px);
+}
+.phone-apps { display: grid; grid-template-columns: 1fr 1fr; gap: .55rem; }
+#chico-phone .phone-apps button { display: grid; place-items: center; gap: .35rem; min-height: 4.4rem; }
+.phone-apps button span {
+  display: grid;
+  place-items: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  color: #16213c;
+  background: #c0e1be;
+  box-shadow: 2px 2px #121827;
+  font: 800 1.12rem var(--mono);
+}
+.phone-apps [data-phone='radio'] span { background: #ffce5f; }
+.phone-apps [data-phone='options'] span { background: #cfbeef; }
+.phone-apps [data-phone='leave'] span { background: #f6ab99; }
+.phone-shortcuts, .radio-buttons { display: flex; flex-wrap: wrap; gap: .4rem; margin: .65rem 0; }
+#phone-cards { font: .75rem/1.45 var(--mono); }
+#phone-cards p { margin-top: .35rem; color: #d0dded; }
+#phone-feedback { min-height: 2.25rem; padding: .4rem .7rem; color: #b6ddc3; font: 700 .74rem/1.25 var(--mono); }
+#phone-question { line-height: 1.5; }
+.phone-radio { display: grid; gap: .55rem; }
+.radio-import { display: grid; gap: .38rem; font: 700 .76rem var(--mono); color: #fedf95; }
+.radio-import input { width: 100%; font-size: .75rem; }
+#radio-track { font: 700 .82rem/1.4 var(--mono); overflow-wrap: anywhere; }
+.radio-buttons { margin: 0; }
+.radio-buttons button { flex: 1; }
+#radio-playlist { display: grid; gap: .28rem; }
+#radio-playlist button { text-align: left; overflow-wrap: anywhere; }
+#radio-playlist button[aria-current] { border-color: #b6ddc3; color: #b6ddc3; }
+
+#chico-phone #settings { border: 0; box-shadow: none; }
+#chico-phone .settings-masthead, #chico-phone .settings-audio-art, #chico-phone .settings-footer { display: none; }
+#chico-phone .settings-workspace { display: block; min-height: 0; }
+#chico-phone #settings .settings-tabs { display: flex; gap: .2rem; padding: .2rem; background: #151e35; }
+#chico-phone #settings .settings-tabs button { flex: 1; padding: .25rem .15rem; font-size: .65rem; }
+#chico-phone .settings-tab-icon { display: none; }
+#chico-phone #settings .settings-content { display: block; padding: 0; border: 0; }
+#chico-phone #settings .setting-group { padding: .45rem; margin: .4rem 0; }
+#chico-phone #settings h3 { font-size: .7rem; }
+#chico-phone #settings .setting-row { font-size: .74rem; }
+#chico-phone #settings #keylist { grid-template-columns: 1fr; }
+
+@media (max-width: 540px) {
+  #chico-phone { right: max(.62rem, env(safe-area-inset-right)); }
+  #npc-dialog { grid-template-columns: minmax(6.8rem, 35%) 1fr; }
+  .dialog-copy { min-height: 10rem; padding: .72rem .7rem .65rem max(36%, 7.1rem); }
+  .dialog-copy p { font-size: .86rem; }
+  .speaker-role { display: block; margin: .24rem 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #chico-phone { transition: none; }
+}

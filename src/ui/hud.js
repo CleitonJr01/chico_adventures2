@@ -2,6 +2,7 @@ import { formatTime } from '../game/progress';
 import { movement } from '../game/movement';
 import { offenseTiming } from '../game/offense';
 import { q1 } from './dom';
+import { portraitCutout } from './portrait-cutout';
 
 export function createHud(settings) {
   const hud = q1('#game-hud');
@@ -27,13 +28,31 @@ export function createHud(settings) {
   const objective = q1('#objective');
   const missionName = q1('#mission-name');
   const threats = q1('#threats');
+  const modifier = q1('#arena-modifier');
+  const fieldEffect = q1('#field-effect');
   const boss = q1('#boss');
   const bossPhase = q1('#boss-phase');
   const bossFill = q1('#boss-fill');
   const interact = q1('#interact-prompt');
+  const interactLabel = interact.querySelector('span');
+  const interactDetail = interact.querySelector('small');
   const dialog = q1('#npc-dialog');
-  let dialogTimer;
+  const buyButton = dialog.querySelector('.dialog-buy');
+  const wallet = q1('#city-wallet');
+  const escapeCue = q1('#escape-cue');
+  const escapeInput = q1('#escape-input');
+  const escapeStep = q1('#escape-step');
+  const escapeAction = q1('#escape-action');
+  const escapeTimer = escapeCue.querySelector('i');
+  const face = dialog.querySelector('.dialog-face');
+  const portraitCanvas = document.createElement('canvas');
+  face.append(portraitCanvas);
+  let portraitTurn = 0;
+  const period = q1('#city-period');
+  let conversation, turn, onDialogClose, onDialogLine;
   const waypoint = q1('#waypoint');
+  const supplyMarker = q1('#supply-marker');
+  const supplyNotice = q1('#supply-notice');
   let messageTimeout, flashTimeout, lastCharges, lastMaxCharges, lastRecharge, dashCooling;
   let lastOffense;
 
@@ -44,6 +63,64 @@ export function createHud(settings) {
     const width = `${Math.round(value * 100)}%`;
     if (el.style.width !== width) el.style.width = width;
   }
+
+  function dismissDialog() {
+    if (!conversation) return;
+    dialog.hidden = true;
+    conversation = null;
+    const close = onDialogClose;
+    onDialogClose = onDialogLine = null;
+    close?.();
+  }
+
+  function showLine() {
+    const { speaker, role, text, expression, portrait, reward } = conversation[turn];
+    dialog.hidden = false;
+    dialog.toggleAttribute('data-plain', speaker !== 'ChicoNerd' && !portrait);
+    dialog.toggleAttribute('data-nami', speaker === 'Nami');
+    face.dataset.speaker = speaker;
+    face.dataset.expression = expression ?? 'neutro';
+    const version = ++portraitTurn;
+    const cutout = portraitCutout(speaker, expression, portrait);
+    portraitCanvas.hidden = true;
+    face.style.backgroundImage = cutout ? 'none' : portrait ? `url("${portrait}")` : '';
+    cutout?.then((canvas) => {
+      if (portraitTurn !== version) return;
+      portraitCanvas.width = canvas.width;
+      portraitCanvas.height = canvas.height;
+      portraitCanvas.getContext('2d').drawImage(canvas, 0, 0);
+      portraitCanvas.hidden = false;
+    }).catch(() => {
+      if (portraitTurn === version) face.style.backgroundImage = portrait ? `url("${portrait}")` : '';
+    });
+    write(dialog.querySelector('strong'), speaker);
+    write(dialog.querySelector('.speaker-role'), role ?? '');
+    write(dialog.querySelector('p'), text);
+    write(dialog.querySelector('small'), reward ?? '');
+    const offer = conversation[turn].offer;
+    buyButton.hidden = !offer;
+    if (offer) write(buyButton, offer.label);
+    write(dialog.querySelector('.dialog-next'), turn === conversation.length - 1 ? 'Fechar · Enter' : 'Continuar · Enter');
+    face.getAnimations().forEach((animation) => animation.cancel());
+    if (settings.motion > 0.12 && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+      face.animate([{ opacity: 0, transform: 'translateX(-10px)' }, { opacity: 1, transform: 'none' }], { duration: 160 });
+    onDialogLine?.(conversation[turn]);
+  }
+
+  function advanceDialog() {
+    if (!conversation) return;
+    if (++turn < conversation.length) showLine();
+    else dismissDialog();
+  }
+  function buy() {
+    const offer = conversation?.[turn]?.offer;
+    if (!offer) return false;
+    dismissDialog();
+    offer.select();
+    return true;
+  }
+  buyButton.addEventListener('click', buy);
+  dialog.querySelector('.dialog-next').addEventListener('click', advanceDialog);
 
   return {
     progress(percent, step) {
@@ -63,7 +140,8 @@ export function createHud(settings) {
       hud.hidden = !active;
       if (!active) {
         message.textContent = '';
-        waypoint.hidden = boss.hidden = interact.hidden = dialog.hidden = true;
+        waypoint.hidden = boss.hidden = interact.hidden = true;
+        dismissDialog();
       }
     },
     message(text) {
@@ -80,19 +158,46 @@ export function createHud(settings) {
         impact.style.opacity = 0;
       }, 125);
     },
-    interact(name, code, verb = 'Conversar com') {
+    interact(name, code, verb = 'Conversar com', detail = '') {
       interact.hidden = !name;
-      if (name) write(interact, `${code.replace(/^Key/, '')} · ${verb} ${name}`);
+      if (!name) return;
+      write(interactLabel, `${code.replace(/^Key/, '')} · ${verb} ${name}`);
+      interactDetail.hidden = !detail;
+      if (detail) write(interactDetail, detail);
     },
-    dialog(name, role, text, reward = '') {
-      dialog.hidden = false;
-      write(dialog.querySelector('strong'), `${name} · ${role}`);
-      write(dialog.querySelector('p'), text);
-      write(dialog.querySelector('small'), reward);
-      clearTimeout(dialogTimer);
-      dialogTimer = setTimeout(() => {
-        dialog.hidden = true;
-      }, 5200);
+    get dialogActive() {
+      return Boolean(conversation);
+    },
+    dialog(lines, close, onLine) {
+      conversation = lines;
+      turn = 0;
+      onDialogClose = close;
+      onDialogLine = onLine;
+      showLine();
+    },
+    advanceDialog,
+    dismissDialog,
+    buy,
+    wallet(balance, lobsters = 0, total = 0) {
+      wallet.hidden = balance == null;
+      if (balance != null) write(wallet, `${lobsters}/${total} lagostas · ${balance} fichas`);
+    },
+    prologue(mode) {
+      if (mode) hud.dataset.prologue = mode;
+      else delete hud.dataset.prologue;
+    },
+    escape(data) {
+      escapeCue.hidden = !data;
+      if (!data) return;
+      const key = ({ Space: 'ESPAÇO', ShiftLeft: 'SHIFT', ControlLeft: 'CTRL', AltLeft: 'ALT' })[data.key]
+        ?? data.key.replace(/^(Key|Digit|Arrow)/, '');
+      write(escapeStep, data.retry && !data.index ? 'Tente de novo · 1/4' : `Fuga · ${data.index + 1}/${data.count}`);
+      write(escapeAction, data.label);
+      write(escapeInput, `${key}  /  ${data.pad}`);
+      fill(escapeTimer, data.time);
+    },
+    period(label) {
+      write(period, label);
     },
     waypoint(x, y, distance, elevation, direction) {
       waypoint.hidden = x === null;
@@ -104,17 +209,34 @@ export function createHud(settings) {
       const height = Math.abs(elevation) >= 3 ? ` · ${elevation > 0 ? '↑' : '↓'} ${Math.round(Math.abs(elevation))} m` : '';
       write(waypoint.lastElementChild, `${Math.ceil(distance)} m${height}`);
     },
+    supplyNotice(items) {
+      supplyNotice.hidden = items.length === 0;
+      write(supplyNotice.lastElementChild, items.join('\n'));
+    },
+    supplyMarker(x, y, name, distance, elevation, direction) {
+      supplyMarker.hidden = x === null;
+      if (x === null) return;
+      supplyMarker.toggleAttribute('data-offscreen', direction !== null);
+      if (direction !== null) supplyMarker.style.setProperty('--supply-direction', `${direction}rad`);
+      supplyMarker.style.left = `${50 + 50 * x}%`;
+      supplyMarker.style.top = `${54 - 50 * y}%`;
+      const height = Math.abs(elevation) >= 2.5 ? (elevation > 0 ? ' ↑' : ' ↓') : '';
+      write(supplyMarker.lastElementChild, `${name} · ${Math.ceil(distance)} m${height}`);
+    },
     objective(data) {
       if (!data) return;
       write(missionName, data.chapter.toUpperCase());
       write(objective, data.title);
       write(hint, data.hint);
       hint.hidden = !settings.hints;
-      write(time, formatTime(data.seconds));
+      time.hidden = data.seconds === null;
+      if (!time.hidden) write(time, formatTime(data.seconds));
       routeProgress.hidden = data.progress === null;
       if (!routeProgress.hidden) write(routeProgress, data.progress);
       threats.hidden = data.count === null;
       if (data.count !== null) write(threats, `${data.count} ${data.count === 1 ? 'ameaça' : 'ameaças'}`);
+      modifier.hidden = !data.modifier;
+      if (data.modifier) write(modifier, `${data.modifier.label} · ${data.modifier.description}`);
       boss.hidden = !data.boss || data.boss.hp <= 0;
       if (!boss.hidden) {
         fill(bossFill, data.boss.hp / data.boss.mhp);
@@ -127,9 +249,15 @@ export function createHud(settings) {
       const hp = Math.ceil(Math.max(0, player.hp));
       write(healthNumber, String(hp));
       const meterLabel = health.parentElement;
+      if (meterLabel.getAttribute('aria-valuemax') !== String(player.mhp))
+        meterLabel.setAttribute('aria-valuemax', String(player.mhp));
       if (meterLabel.getAttribute('aria-valuenow') !== String(hp))
         meterLabel.setAttribute('aria-valuenow', String(hp));
       fill(health, hp / player.mhp);
+      const field = [player.fieldShield > 0 ? 'Placa ativa' : '', player.fieldBoost > 0 ? 'Turbina ativa' : '']
+        .filter(Boolean).join(' · ');
+      fieldEffect.hidden = !field;
+      if (field) write(fieldEffect, field);
       write(rank, style.rank);
       rank.parentElement.toggleAttribute('data-hot', style.rank.startsWith('S'));
       fill(meter, style.fill);
