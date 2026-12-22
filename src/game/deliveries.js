@@ -53,7 +53,7 @@ export function trajectory(pos,yaw,target,pizza) {
   }};
 }
 
-export function createDeliveries({scene,player,controls,physics,hud,audio,fx,plan,wallet,mission}) {
+export function createDeliveries({scene,player,controls,physics,hud,audio,fx,plan,wallet,mission,profile}) {
   const routes=deliveryRoutes(plan);
   const cube=new T.BoxGeometry();
   function box(parent,color,size,at) {
@@ -98,10 +98,10 @@ export function createDeliveries({scene,player,controls,physics,hud,audio,fx,pla
   }
   function finish() {
     const {coins,accuracy}=payout(done,attempts,left);
-    wallet.pay(coins);
+    const paid=profile?profile.settle(routes.indexOf(job),coins,done===job.stops.length):(wallet.pay(coins),coins);
     hud.dialog([{speaker:job.name,role:left?'Rota concluída':'Tempo esgotado',
       text:`${done} de ${job.stops.length} entregas • ${attempts} lançamentos • ${accuracy}% de precisão • ${Math.ceil(left)} s restantes.`,
-      reward:`+${coins} fichas`}]);
+      reward:`+${paid} fichas`}]);
     controls.clear();
     reset();
   }
@@ -109,12 +109,12 @@ export function createDeliveries({scene,player,controls,physics,hud,audio,fx,pla
     return trajectory(player.pos,player.yaw,target,job===routes[1]);
   }
   return {
-    reset,
+    reset,routes,get active(){return routes.indexOf(job);},get target(){return job?target.toArray():null;},
     nearby,
     start() {
       const route=nearby();
       if(!route) return false;
-      job=route; left=job.seconds; done=attempts=0;
+      job=route; left=job.seconds-((profile?.data.jobs[routes.indexOf(job)]||0)%2)*15; done=attempts=0;
       target.fromArray(job.stops[0].at);
       pizza.visible=job===routes[1]; paper.visible=!pizza.visible;
       audio.play('start');

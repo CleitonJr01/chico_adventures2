@@ -86,10 +86,6 @@ export function createMission({layout,cast,controls,scene,camera,hud,audio,playe
       npc.head.rotation.z += Math.sin(now*.0016+1)*dt*.42;
       hud.interact(playing && near() ? 'Lia Válvula' : null, controls.code('interact'));
       this.guideTo(null);
-      if (playing) hud.objective({
-        chapter:'Itabuna City', title:'Exploração livre', count:null, progress:null, seconds:null,
-        hint:'Rua da Rádio • Cartas a oeste da Av. do Cacau e pizzas a leste. Escadas amarelas levam às lajes.',
-      });
     },
   };
 }

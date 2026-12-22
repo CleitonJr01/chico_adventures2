@@ -1,3 +1,4 @@
+import {createApps} from './life-apps';
 import { q1 } from './dom';
 import { createPhoneRadio } from './phone-radio';
 
@@ -18,6 +19,7 @@ export function createPhone({ menu, audio, dispatch, save, motion }) {
   const report = (message) => { feedback.textContent = message; };
   const radio = createPhoneRadio(audio, (message) => { if (current === 'radio') report(message); });
 
+  const apps=createApps(root,heading,changePanel,report);
   function changePanel(panel, focus) {
     if (current === 'options') menu.detachPhoneSettings();
     current = panel;
@@ -28,13 +30,13 @@ export function createPhone({ menu, audio, dispatch, save, motion }) {
     report('');
     if (panel === 'options') menu.phoneSettings(root.querySelector('[data-phone-panel="options"]'), () => changePanel('home', 'options'));
     else if (focus) root.querySelector(`[data-phone="${focus}"]`)?.focus();
-    else if (panel === 'home') root.querySelector('[data-phone="save"]').focus();
+    else if (panel === 'home') root.querySelector('.life-grid:not([hidden]) button, [data-phone="save"]').focus();
     else backButton.focus();
   }
 
   function back() {
     if (current === 'home') dispatch('resume');
-    else changePanel('home', current === 'confirm' ? pending : current);
+    else changePanel('home', current === 'confirm' ? pending : current==='apps'?apps.back:current);
   }
 
   function confirm(action) {
@@ -85,7 +87,8 @@ export function createPhone({ menu, audio, dispatch, save, motion }) {
 
   return {
     get active() { return open; },
-    show({ period }) {
+    show({ period,life }) {
+      apps.show(life);
       clearTimeout(exitTimer);
       open = true;
       root.hidden = root.inert = false;

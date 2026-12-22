@@ -1,3 +1,4 @@
+import { districtIndex, districts } from './neighborhoods';
 import { facadeRoutes, type Landing } from './facade-routes';
 import type { ArenaLayout, Platform, Rail } from './arena-layout';
 import type { Point } from './campaign';
@@ -74,8 +75,7 @@ const westStreetNames = ['Contorno Oeste','Rua da Serraria','Rua das Palmeiras',
 const eastStreetNames = ['Contorno Norte','Rua da Estação','Rua dos Trilhos','Avenida Itabuna',
   'Rua da Rádio','Rua do Comércio','Contorno Sul'];
 
-export const cityDistrictNames = ['Estação', 'Largo da Matriz', 'Mercado do Norte', 'Armazéns',
-  'Centro', 'Alameda', 'Jardins do Sul', 'Baixa', 'Alto do Cacau'];
+export const cityDistrictNames = districts.map(([name]) => name);
 
 const civicSpaces = new Map<string, readonly ['plaza' | 'garden', string]>([
   ['1/0', ['garden', 'Parque da Estação']], ['4/0', ['garden', 'Jardim do Norte']],
@@ -128,7 +128,7 @@ export function createPlannedCity(): ArenaLayout {
       const top = north.at + north.width / 2, bottom = south.at - south.width / 2;
       const key = ix + '/' + iz;
       const space = civicSpaces.get(key);
-      const district = (ix < 3 ? 0 : ix < 5 ? 1 : 2) + (iz < 2 ? 0 : iz < 4 ? 3 : 6);
+      const district = districtIndex(ix,iz);
       blocks.push({ x: (left + right) / 2, z: (top + bottom) / 2, w: right - left, d: bottom - top,
         ix, iz, district, kind: space?.[0] ?? 'urban', name: space?.[1] });
       if (space) continue;
@@ -159,8 +159,8 @@ export function createPlannedCity(): ArenaLayout {
             ? (lot === 0 || fromNorth ? 'shop' : 'apartment')
             : (lot === 1 && iz % 2 === 0 ? 'apartment' : 'rowhouse');
           const palette = logistics ? cool : central ? creams : district % 2 === 1 ? clays : pastels;
-          const color = library ? 0xb57963 : culturalCenter ? 0x9dbbb1 : palette[(seed + lot * 2) % palette.length];
-          const h = tower ? 21 + ((ix*11+iz*7)%5)*3.1 : roof ? 7.4 + (iz % 3) * 1.05 + lot * .45 :
+          const color = library ? 0xb57963 : culturalCenter ? 0x9dbbb1 : (seed+lot)%3===0 ? districts[district][2] : palette[(seed + lot * 2) % palette.length];
+          const h = district===9 && lot===1 ? 31+iz : tower ? 21 + ((ix*11+iz*7)%5)*3.1 : roof ? 7.4 + (iz % 3) * 1.05 + lot * .45 :
             style === 'apartment' ? 10.7 + (seed % 3) * 2.6 :
             style === 'warehouse' ? 6.5 + (seed % 3) * .65 : style === 'shop' ? 7.0 + (seed % 3) * 1.25 :
             5.75 + (seed + lot) % 3 * .53;
@@ -227,6 +227,8 @@ export function createPlannedCity(): ArenaLayout {
     }
   }
 
+  // The waterfront has a walkable quay and two raised crossings.
+  for (const x of [-24,24]) platforms.push({x,z:137,w:4,d:11,h:.42,zone:0,hidden:true,surface:'metal'});
   const tour: CityPlan['tour'] = {
     eye: [[1, 13, 5], [4, 12, 23], [27, 17, 30], [39, 18, 53],
       [9, 10.4, 75], [-19, 13, 78], [-43, 18, 51], [-42, 18, 19]],

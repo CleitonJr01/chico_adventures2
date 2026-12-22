@@ -87,7 +87,7 @@ function pause() {
 }
 
 function showPhone() {
-  phone.show({ period: arena.period });
+  phone.show({life:arena.life, period: arena.period });
 }
 
 function showMainMenu() {

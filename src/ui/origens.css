@@ -207,7 +207,7 @@ body:has(#npc-dialog:not([hidden])) :is(#scan, #game-fade[data-fading]) { z-inde
   overflow: auto;
   scrollbar-color: #829eb1 #1d2d47;
   min-height: 0;
-  height: min(19rem, calc(100dvh - 9.2rem));
+  height: min(33rem, calc(100dvh - 9.2rem));
   padding: .72rem;
   background-image: repeating-linear-gradient(transparent 0 5px, #0001 5px 6px);
 }
@@ -265,3 +265,13 @@ body:has(#npc-dialog:not([hidden])) :is(#scan, #game-fade[data-fading]) { z-inde
 }
 
 #field-effect { color: #b8f0e1; font: 700 .68rem/1.45 var(--mono); }
+
+.life-grid:not([hidden]) {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.33rem;margin-bottom:.55rem}
+.life-banner,.life-app {font:700 .76rem/1.5 var(--mono)}
+.life-banner {color:#abe7d1;margin:0 0 .65rem}
+#chico-phone .life-grid button {display:grid;justify-items:center;align-content:start;gap:.38rem;padding:.56rem .12rem;font-size:.69rem;overflow-wrap:anywhere;border-radius:.36rem}
+.life-grid span {display:grid;place-items:center;color:#15233c;font:900 1.28rem/1 sans-serif;width:2.05rem;height:2.05rem;border-radius:.49rem;box-shadow:0 3px #121a2c}
+.life-app p {padding:.56rem .2rem;border-bottom:1px solid #425177;margin:0 0 .45rem}
+.life-app h3 {color:#ffda87;margin:.75rem 0 .48rem;font-size:.85rem}
+#chico-phone .life-app button {text-align:left;white-space:pre-line;padding:.64rem;width:100%;margin-bottom:.38rem;line-height:1.5;border-left:3px solid #95e0bc}
+.life-app canvas,.life-app img {width:100%;background:#0a1325;border:1px solid #506588;margin-bottom:.5rem}

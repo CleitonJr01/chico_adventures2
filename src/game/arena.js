@@ -1,3 +1,5 @@
+import {createCityLife} from './city-life';
+import {createProfile} from './nerd-profile';
 import { createPlannedCity } from './planned-city';
 import { createDeliveries } from './deliveries';
 import { PerspectiveCamera } from 'three';
@@ -127,7 +129,11 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
   const prologue = opening?.createPrologue({ layout, fx, guideTo: mission.guideTo, scene, camera, player, placePlayer, controls, physics,
     enemies: enemyController, hud, audio, settings, onScene: onPrologueScene, onComplete: onPrologueComplete });
 
-  const jobs = createDeliveries({scene,player,controls,physics,hud,audio,fx,plan:layout.cityPlan,wallet:attractions,mission});
+  const profile=createProfile(attractions,{getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value)});
+  const jobs = createDeliveries({profile,scene,player,controls,physics,hud,audio,fx,plan:layout.cityPlan,wallet:attractions,mission});
+
+  const life=createCityLife({profile,wallet:attractions,scene,player,cast,placePlayer,physics,plan:layout.cityPlan,
+    climbs:layout.climbs,controls,renderer,camera,view:cameraController.view,hud,mission,city,clock:cityClock,jobs,enemies:enemyController});
 
   function rememberPositions() {
     player.previous.copy(player.pos);
@@ -143,12 +149,14 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
     }
     if (defeated) {
       defeated = false;
+      life.reset();
       mission.defeat();
       audio.play('respawn');
       hud.message('PONTO DE RETORNO');
     }
     if (!prologue?.active) {
-      mission.step();
+      if(!life.venues.current)mission.step();
+      life.step(dt);
       jobs?.step(dt);
       if (hud.dialogActive) return;
     }
@@ -160,8 +168,9 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
       feedback.freeze -= dt;
       return;
     }
-    playerController.step(dt);
-    if (!prologue?.active) parkour.step(dt);
+    if(life.work.driving)life.work.drive(dt);
+    else playerController.step(dt);
+    if (!prologue?.active && !life.work.driving && !life.venues.current) parkour.step(dt);
     enemyController.step(dt);
     physics.step();
   }
@@ -189,11 +198,12 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
       if (prologue?.running) hud.interact(null);
       const climb = playerController.nearbyClimb();
       const shop = exploring && attractions?.closest();
-      const job = exploring && jobs?.nearby();
+      const job = exploring && life.work.active<0 && jobs?.nearby();
       if (climb) hud.interact(climb.label, controls.code('interact'), 'Subir');
       else if (job) hud.interact(job.name,controls.code('interact'),'Entregar',job.seconds+' s • 3 destinos');
       else if (shop) hud.interact(shop.name, controls.code('interact'), 'Comprar em', shop.style);
     }
+    life.draw(now,dt,exploring);
     fx.update(dt);
     fx.dashEcho(dt, playing && player.st === 'dash' && settings.motion > 0.1);
     hud.update(player, style);
@@ -237,11 +247,12 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
 
   return {
     advanceEscape: () => prologue?.advancePrompt(),
+    get life(){return prologue?.active?null:life;},
     get period() { return period; },
     get cinematic() { return Boolean(prologue?.cinematic); },
     present(mode) {
       if (prologue?.active) prologue.stop();
-      jobs?.reset();
+      life.reset();
       hud.wallet(null);
       phoneOpen = false;
       presentation = mode;
@@ -252,7 +263,7 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
       presentation = 'hold';
       if (mode && prologue?.active) prologue.stop();
       if (mode) {
-        jobs?.reset();
+        life.reset();
         defeated = false;
         player.freestyle = mode !== 'prologue';
         player.mhp = 100;
@@ -284,7 +295,7 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
       if (prologue?.running && action === 'interact') { playerController.interactClimb(); return; }
       if (prologue?.cinematic || (prologue?.active && action === 'interact')) return;
       if (action === 'interact') {
-        const handled = playerController.interactClimb() || jobs?.start() || parkour.interact();
+        const handled = (!prologue?.active && life.interact()) || playerController.interactClimb() || (life.work.active<0 && jobs?.start()) || parkour.interact();
         const shop = !handled && attractions?.closest();
         if (shop) visitShop(shop);
         else if (!handled) mission.interact();
@@ -292,7 +303,8 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
           controls.clear();
           playerController.clear();
         }
-      } else if (action === 'item') jobs.launch();
+      } else if(life.work.driving)return;
+      else if (action === 'item') jobs.launch();
       else playerController.press(action);
     },
     dispose() {

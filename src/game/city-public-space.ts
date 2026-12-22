@@ -1,3 +1,4 @@
+import { districts } from './neighborhoods';
 import * as THREE from 'three';
 import { addCitySign } from './city-sign';
 import type { CityPlan, CityBlock, CityStreet } from './planned-city';
@@ -315,6 +316,76 @@ export function buildPublicSpace(scene: THREE.Scene, plan: CityPlan,
       box(at > top[1] - 1.08 ? 0xdba956 : 0x8c9188, x, at, z, eastWest ? .078 : .8, .062, eastWest ? .8 : .078, true);
   }
 
+  // Landmarks share the pavement batches, including the supports and produce stalls.
+  box(0x2799b4,0,.046,137,275,.07,11.8);
+  for(let i=-40;i<40;i++) box(0x79dbdb,i*3.4,.09,133+(i+40)%9,1.9,.014,.07);
+  for(const x of [-24,24]) {
+    box(0x8d533d,x,.21,137,4,.42,11);
+    for(let i=0;i<20;i++) box(0xedba74,x,.424,131.8+i*.55,3.93,.02,.54);
+    for(const dx of [-1.93,1.93]) {
+      box(0xcc5940,x+dx,1.18,137,.09,.11,11);
+      for(let i=0;i<7;i++) box(0x423951,x+dx,.76,131.6+i*1.8,.12,.89,.12);
+    }
+  }
+  for(const x of [-60,-14,18,52]) {
+    box(0xe45a46,x,.27,135,3.5,.37,1.32);
+    box(0xffecbb,x,.51,135,3.65,.12,1.35);
+    box(0x3d5060,x,.98,135,.08,1.3,.08);
+    box(0xffcb5d,x+.48,1.44,135,.9,.48,.06);
+  }
+  const posted = new Set<number>();
+  for(const block of plan.blocks) {
+    const {x,z,w,d,district:id,ix,iz}=block;
+    const [name,theme,color] = districts[id];
+    // Pontos cobertos para os dois sentidos da linha circular.
+    if((ix+iz)%2===0) {
+      const bx=x-w/2+1.25,bz=z-d/2+1.25;
+      box(color,bx,2.95,bz,2.42,.14,2.42);
+      for(const offset of [-1,1])box(0x344360,bx+offset,1.5,bz+1.06,.09,2.97,.09);
+      box(0xf9eac9,bx,1.91,bz+1.06,2,.55,.09);
+      box(0x344360,bx,1.91,bz+1.06,1.36,.14,.12);
+    }
+    if(!posted.has(id)) {
+      posted.add(id);
+      const sx=x-w/2+1.3,sz=z+d/2-2.1;
+      box(0x283654,sx,1.36,sz,.13,2.72,.13);
+      addCitySign(group,{name,detail:theme,accent:'#ffd274',at:[sx,2.5,sz+.1],width:3.55,height:1.12});
+    }
+    if(id===6 && block.kind==='garden') {
+      for(let row=0;row<4;row++) for(let n=0;n<4;n++) {
+        const px=x-6+4*n, pz=z-6+4*row;
+        tree(px,pz,.06,row+n,.65);
+        add(foliage,0xff9b24,px+.17,1.02,pz,.22,.54,.24);
+        add(foliage,0xbd4934,px-.14,.86,pz+.1,.22,.48,.24);
+      }
+    }
+    if(id===8 && block.kind==='garden') {
+      for(let n=-2;n<=2;n++) {
+        const px=x+n*4.3,pz=z+3;
+        box(0x9c583a,px,.53,pz,3,.98,1.3);
+        for(const dx of [-1.46,1.46]) box(0x55455d,px+dx,1.33,pz,.09,2.6,.09);
+        for(let j=-3;j<=3;j++) {
+          box(j%2?0xfff3c1:color,px+j*.5,2.66,pz,.5,.2,2.3);
+          add(foliage,[0x79af50,0xf6ba48,0xf04d39][n+2>2?1:n+2],px+j*.38,1.17,pz,.45,.45,.5);
+        }
+      }
+    }
+    if(id===0 && iz===0) {
+      const cx=x-w/2+2.1;
+      box(0x374760,cx,6,z,.65,12,.65);
+      box(0xf69a2b,cx+3,12,z,12,.55,.56);
+      box(0x2a384c,cx+7,10,z,.05,4,.05);
+      box(0xfcd166,cx+7,8,z,1.4,.87,1.4);
+    }
+    if(id===9 || id===2 || id===1) {
+      const edge=z-d/2+1;
+      for(let n=0;n<12;n++) {
+        const px=x-8+n*1.45, py=5+Math.abs(n-5.5)*.16;
+        box(n%2?color:0xffdf8a,px,py,edge,.53,.65,.045);
+        add(blockMesh,0x43435d,px,py+.34,edge,1.5,.038,.035,false,0,n<6?-.11:.11);
+      }
+    }
+  }
   for (const [i,{kind,x,z,w,d,h,base=0}] of plan.landings.entries()) {
     const accent = [0x087f89,0xe95447,0x465791,0xf69c23][i%4];
     box(kind==='penthouse'?0xffedce:accent,x,(h+base)/2,z,w,h-base,d,true);

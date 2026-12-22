@@ -11,18 +11,30 @@ export function createCityAttractions({ scene, cast, player, audio, hud, cityPla
   const shops = cityPlan?.shops ?? localShops;
   const parks = cityPlan ? [] : localParks;
   const collectibles = cityPlan?.lobsters ?? cityLobsters;
-  let balance = 24;
+  let balance = 24, ledger = [];
   const collected = new Set();
   try {
     const saved = JSON.parse(localStorage.getItem(WALLET_KEY) ?? '{}');
+    if (Array.isArray(saved?.ledger)) ledger = saved.ledger.slice(0,25);
     if (Number.isInteger(saved?.balance) && saved.balance >= 0) balance = saved.balance;
     for (const {id} of collectibles) if (saved?.lobsters?.includes(id)) collected.add(id);
   } catch { /* A carteira funciona durante a sessão. */ }
   const store = () => {
-    try { localStorage.setItem(WALLET_KEY, JSON.stringify({ balance, lobsters:[...collected] })); }
+    try { localStorage.setItem(WALLET_KEY, JSON.stringify({ balance, ledger, lobsters:[...collected] })); }
     catch { /* A carteira funciona durante a sessão. */ }
     hud.wallet(balance,collected.size,collectibles.length);
   };
+
+  function transact(amount, label) {
+    if (!Number.isSafeInteger(amount) || balance+amount<0) return false;
+    if (amount) {
+      balance+=amount;
+      ledger.unshift({amount,label});
+      ledger.length=Math.min(25,ledger.length);
+    }
+    store();
+    return true;
+  }
 
   const boxModel = new THREE.BoxGeometry();
   const foliage = new THREE.IcosahedronGeometry(1, 0);
@@ -188,7 +200,10 @@ export function createCityAttractions({ scene, cast, player, audio, hud, cityPla
 
   return {
     closest,
-    pay(amount) { balance += amount; store(); },
+    get balance() { return balance; },
+    get ledger() { return ledger; },
+    pay(amount,label='Trabalho') { return transact(amount,label); },
+    spend(price,label) { return price>=0 && transact(-price,label); },
     showWallet(active) { hud.wallet(active ? balance : null,collected.size,collectibles.length); },
     update(dt, time, collecting) {
       for (const [i, lobster] of lobsters.entries()) {
@@ -198,12 +213,12 @@ export function createCityAttractions({ scene, cast, player, audio, hud, cityPla
         model.position.y=.18+Math.sin(time*3.8+i)*.061;
         ring.material.opacity=.61+Math.sin(time*3.8+i)*.18;
         if (!collecting || anchor.position.distanceToSquared(player.pos) > .82**2) continue;
-        balance += spec.reward;
+
         collected.add(spec.id);
         anchor.visible = false;
         audio.cue('secret');
         hud.message(spec.name.toUpperCase() + ' · LAGOSTA ' + collected.size + '/' + collectibles.length);
-        store();
+        transact(spec.reward,spec.name);
       }
       for (const rig of actors)
         if (rig.g.position.distanceToSquared(player.pos) < 42 ** 2)
@@ -221,8 +236,7 @@ export function createCityAttractions({ scene, cast, player, audio, hud, cityPla
             player.fieldBoost = 10;
             restoreDash(player.dash);
           }
-          balance -= shop.cost;
-          store();
+          transact(-shop.cost,shop.item);
           audio.play('checkpoint');
           hud.message(shop.item.toUpperCase()+' · COMPRADO');
         },
