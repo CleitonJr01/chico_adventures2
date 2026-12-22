@@ -1,3 +1,4 @@
+import { facadeRoutes, type Landing } from './facade-routes';
 import type { ArenaLayout, Platform, Rail } from './arena-layout';
 import type { Point } from './campaign';
 import type { ClimbRoute } from './signal-hub';
@@ -42,6 +43,7 @@ export type CityPlan = {
   streets: CityStreet[];
   blocks: CityBlock[];
   buildings: PlannedBuilding[];
+  landings: Landing[];
   shops: Shop[];
   lobsters: { id: string; name: string; at: Point; reward: number }[];
   parkourItems: ParkourItem[];
@@ -89,9 +91,9 @@ const roofs = new Map([
   ['5/5', 'Jardins'], ['2/3', 'Oficinas'],
 ]);
 
-const creams = [0xe5cba6, 0xe5d5b1, 0xd7bda5, 0xdfd6c1, 0xdec7a5];
+const creams = [0xffad67, 0xffdb83, 0xe98079, 0x77cfbd, 0x91bbee];
 const clays = [0xd29777, 0xc4826d, 0xe3b381, 0xd49b77, 0xc99776];
-const pastels = [0xc4d3b1, 0xacc4bc, 0xd6c6ab, 0xb9c9bd, 0xbdc9d2];
+const pastels = [0xabdb87, 0x57bdb7, 0xf5b056, 0xb9c9bd, 0xbdc9d2];
 const cool = [0xb7c4c8, 0x9ab4b1, 0xabbec9, 0xd4cbb9, 0xa4b3c2];
 
 function avenue(axis: 'x' | 'z', at: number) {
@@ -150,7 +152,7 @@ export function createPlannedCity(): ArenaLayout {
           const x = start + w / 2 + lot * (w + gap);
           const d = (central ? 9.25 : logistics ? 10.3 : 8.4) + (seed + lot) % 3 * .45;
           const z = fromNorth ? top + north.sidewalk + .8 + d / 2 : bottom - south.sidewalk - .8 - d / 2;
-          const tower = !roof && central && (ix + iz + lot) % 5 === 0;
+          const tower = !logistics && !prologueLot && !shopsLot && lot === 2 && (central || seed%4===0);
           const library = key === '3/3' && fromNorth && lot === 1;
           const culturalCenter = key === '4/2' && fromNorth && lot === 0;
           const style: BuildingStyle = library || culturalCenter ? 'civic' : logistics ? 'warehouse' : tower ? 'office' : central
@@ -158,11 +160,11 @@ export function createPlannedCity(): ArenaLayout {
             : (lot === 1 && iz % 2 === 0 ? 'apartment' : 'rowhouse');
           const palette = logistics ? cool : central ? creams : district % 2 === 1 ? clays : pastels;
           const color = library ? 0xb57963 : culturalCenter ? 0x9dbbb1 : palette[(seed + lot * 2) % palette.length];
-          const h = roof ? 7.4 + (iz % 3) * 1.05 + lot * .45 :
-            tower ? 18 + (seed % 4) * 2.6 : style === 'apartment' ? 10.7 + (seed % 3) * 2.6 :
+          const h = tower ? 21 + ((ix*11+iz*7)%5)*3.1 : roof ? 7.4 + (iz % 3) * 1.05 + lot * .45 :
+            style === 'apartment' ? 10.7 + (seed % 3) * 2.6 :
             style === 'warehouse' ? 6.5 + (seed % 3) * .65 : style === 'shop' ? 7.0 + (seed % 3) * 1.25 :
             5.75 + (seed + lot) % 3 * .53;
-          const building: PlannedBuilding = { x, z, w, d, h, front: culturalCenter ? 'west' : front, style, color, roofAccess: Boolean(roof) };
+          const building: PlannedBuilding = { x, z, w, d, h, front: culturalCenter ? 'west' : front, style, color, roofAccess: true };
           if (library || culturalCenter) building.name = library ? 'BIBLIOTECA DA MATRIZ' : 'CASA DE CULTURA';
           if (style === 'shop' && seed % 3 === 0 && lot === 0) building.name = iz === 2 ? 'CASA DO CACAU' : iz === 3 ? 'GALERIA ITABUNA' : 'COMÉRCIO DA BAIXA';
           fronts[front].push(building);
@@ -226,8 +228,8 @@ export function createPlannedCity(): ArenaLayout {
   }
 
   const tour: CityPlan['tour'] = {
-    eye: [[-21, 9, 4], [-3, 14, 22], [27, 18, 30], [39, 16, 53],
-      [9, 10.4, 75], [-19, 13, 78], [-43, 13, 51], [-40, 10, 23]],
+    eye: [[1, 13, 5], [4, 12, 23], [27, 17, 30], [39, 18, 53],
+      [9, 10.4, 75], [-19, 13, 78], [-43, 18, 51], [-42, 18, 19]],
     look: [[4, 4.5, 29], [21, 4, 45], [25, 3, 53], [11, 4, 51],
       [-3, 4.8, 38], [-17, 4.7, 49], [-15, 4, 36], [-9, 4.8, 12]],
   };
@@ -240,7 +242,8 @@ export function createPlannedCity(): ArenaLayout {
   ];
   const canopy = roofBlocks.get('3/3')!.south.at(-1)!;
   parkourItems[0].at = [canopy.x - 1.65, canopy.h, canopy.z + 1.25];
-  const cityPlan = { axesX, axesZ, streets, blocks, buildings, shops, lobsters, parkourItems, bounds: cityBounds, tour };
+  const landings = facadeRoutes(buildings, climbs, platforms);
+  const cityPlan = { landings, axesX, axesZ, streets, blocks, buildings, shops, lobsters, parkourItems, bounds: cityBounds, tour };
   for (const block of blocks)
     for (const walk of cityWalkways(cityPlan, block))
       platforms.push({ ...walk, h: .12, zone: 0, hidden: true, parkour: false, surface: 'concreto' });

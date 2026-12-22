@@ -1,5 +1,5 @@
 import { smoothstep } from '../engine/math';
-import { bindFigure } from './chiconerd-rig';
+import { bindFigure } from './figure-skin';
 
 const joints = [
   ['hips', null, [0, 0.36, 0]],

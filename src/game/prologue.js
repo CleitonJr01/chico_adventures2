@@ -1,3 +1,4 @@
+import { createRooftopEscape } from './rooftop-escape';
 import { Vector3 } from 'three';
 import { clamp, smoothstep } from '../engine/math';
 import { animRig } from './rig';
@@ -18,10 +19,6 @@ const closing = [
   levi('Você fica com a última palavra. Eu fico com o controle do alarme. Tenta sair antes que a casa venha abaixo.', 'flee'),
   nami('Pela janela, Chico! Me ajuda com a trava que eu abro caminho.', 'flee'),
 ];
-const calls = [
-  nami('pedrinhoooooo essa e a beta da beta, a historia e personagem n foram totalmente terminados entao vc pode andar por ai #vida louca', 'phone', 'Ligação no celular'),
-];
-
 const shots = {
   bed: { eye: [-2.15, 2.98, -.27], target: [-3.24, .84, -2.78], drift: [-.25, .02, -.28], fov: 50 },
   door: { eye: [-.43, 2.06, 4.13], target: [1.12, 1.06, -2.4], drift: [.35, .12, -.16], fov: 55 },
@@ -34,8 +31,9 @@ const prompts = [
 ];
 const length = 2.8;
 
-export function createPrologue({ scene, camera, player, placePlayer, controls, physics, enemies, hud, audio, settings, onScene, onComplete }) {
+export function createPrologue({ layout, guideTo, fx, scene, camera, player, placePlayer, controls, physics, enemies, hud, audio, settings, onScene, onComplete }) {
   const set = createPrologueSet(scene, physics);
+  const chase = createRooftopEscape({scene,set,layout,guideTo,fx,camera,player,placePlayer,enemies,hud,controls,audio,settings,onScene,onComplete});
   const hero = player.m;
   const aim = new Vector3(), base = new Vector3(), goal = new Vector3(), drift = new Vector3();
   const escapePosition = new Vector3();
@@ -174,7 +172,8 @@ export function createPrologue({ scene, camera, player, placePlayer, controls, p
 
   return {
     get active() { return phase !== null; },
-    get cinematic() { return phase !== null && phase !== 'fight'; },
+    get cinematic() { return phase !== null && phase !== 'fight' && !chase.running; },
+    get running() { return chase.running; },
     get escape() { return phase === 'escape'; },
     press,
     advancePrompt() { if (phase === 'escape') press(prompts[prompt].action); },
@@ -190,6 +189,7 @@ export function createPrologue({ scene, camera, player, placePlayer, controls, p
       hud.prologue('scene');
     },
     stop() {
+      chase.stop();
       phase = null;
       set.activate(false);
       hero.g.rotation.x = hero.g.rotation.z = 0;
@@ -199,6 +199,7 @@ export function createPrologue({ scene, camera, player, placePlayer, controls, p
       hud.escape(null);
     },
     step(defeated,dt) {
+      if (chase.active) return chase.step(defeated);
       if (phase === 'establish' && time > .85) {
         phase = 'opening';
         hud.dialog(opening, resetFight, cut);
@@ -214,7 +215,7 @@ export function createPrologue({ scene, camera, player, placePlayer, controls, p
         }
       } else if (phase === 'blast' && time > (failed ? .86 : .80)) {
         if (failed) restartEscape();
-        else onComplete(calls);
+        else { phase='chase'; chase.start(); }
       }
       if (phase !== 'fight') return false;
       if (defeated || Math.abs(player.pos.x - house.x) > 6.1 || Math.abs(player.pos.z - house.z) > 5.25) {
@@ -233,7 +234,8 @@ export function createPrologue({ scene, camera, player, placePlayer, controls, p
       hud.dialog(closing, restartEscape, cut);
       return false;
     },
-    draw(dt) {
+    draw(dt,now) {
+      if (chase.active) return chase.draw(dt,now);
       time += dt;
       if (phase === 'fight') { drawFight(); return; }
       if (phase === 'establish') {

@@ -1,6 +1,4 @@
 import { actions } from '../game/controls';
-import { formatTime, readCampaign } from '../game/progress';
-import { chapters } from '../game/campaign';
 import { q1, qa } from './dom';
 
 function keyLabel(code) {
@@ -13,7 +11,6 @@ function keyLabel(code) {
 
 export function createMenu({ controls, audio, settings, applySettings, dispatch, onPanel }) {
   const menu = q1('#menu');
-  const results = q1('#results');
   const settingsPanel = q1('#settings');
   const settingsTabs = Array.from(settingsPanel.querySelectorAll('[role="tab"]'));
   const settingInputs = Array.from(settingsPanel.querySelectorAll('[data-setting]'));
@@ -21,13 +18,8 @@ export function createMenu({ controls, audio, settings, applySettings, dispatch,
   const keyStatus = q1('#key-status');
   const keylist = q1('#keylist');
   const rows = new Map();
-  const chapterSelect = q1('#chapter-select');
   const sides = [...menu.querySelectorAll('[data-side]')];
   let side;
-  let lastChapter = chapters[0].id;
-  let following = null;
-  let arenaResult = null;
-  let arenaSeed;
   let closePhoneSettings;
   let capturing = null;
   let activeTab = 'presentation';
@@ -59,7 +51,7 @@ export function createMenu({ controls, audio, settings, applySettings, dispatch,
   }
 
   function visibleButtons() {
-    const root = !results.hidden ? results : !settingsPanel.hidden ? settingsPanel : side ?? menu;
+    const root = !settingsPanel.hidden ? settingsPanel : side ?? menu;
     return Array.from(root.querySelectorAll('button:not(:disabled)')).filter((button) => button.getClientRects().length > 0);
   }
 
@@ -157,8 +149,6 @@ export function createMenu({ controls, audio, settings, applySettings, dispatch,
   function activate(action) {
     audio.ensure();
     switch (action) {
-      case 'continue':
-      case 'campaign':
       case 'credits':
       case 'exit-game':
         showSide(action);
@@ -177,23 +167,6 @@ export function createMenu({ controls, audio, settings, applySettings, dispatch,
         capturing = null;
         renderKeys();
         keyStatus.textContent = 'Controles restaurados.';
-        break;
-      case 'route':
-        lastChapter = chapterSelect.value;
-        dispatch('route', lastChapter);
-        break;
-      case 'next':
-        if (following) {
-          lastChapter = following;
-          dispatch('next', following);
-        }
-        break;
-      case 'retry-chapter':
-        if (arenaResult) dispatch('retry-arena', arenaResult);
-        else dispatch('route', lastChapter);
-        break;
-      case 'retry-seed':
-        if (arenaResult) dispatch('retry-arena', arenaResult, arenaSeed);
         break;
       default:
         dispatch(action);
@@ -251,19 +224,8 @@ export function createMenu({ controls, audio, settings, applySettings, dispatch,
     } else stepTab(direction);
   }
 
-  function selectChapter(direction) {
-    if (menu.hidden || !settingsPanel.hidden || side?.dataset.side !== 'campaign') return;
-    const available = Array.from(chapterSelect.options).filter((option) => !option.disabled);
-    if (available.length < 2) return;
-    const index = available.findIndex((option) => option.selected);
-    const next = (index + direction + available.length) % available.length;
-    chapterSelect.value = available[next].value;
-    q1('[data-action="route"]').focus();
-    audio.play('nav');
-  }
-
   addEventListener('keydown', (event) => {
-    if (menu.hidden && results.hidden && settingsPanel.hidden) return;
+    if (menu.hidden && settingsPanel.hidden) return;
     if (capturing) {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -309,31 +271,13 @@ export function createMenu({ controls, audio, settings, applySettings, dispatch,
   renderKeys();
 
   return {
-    show(records, hasCheckpoint, hasArenaSave, hasCitySave) {
+    show(hasCitySave, completed) {
       detachPhoneSettings();
-      const campaign = readCampaign();
-      const options = chapters.map((chapter, index) => {
-        const option = document.createElement('option');
-        const lock = index > 0 && !campaign[chapters[index - 1].id] && !(index === 1 && records.bestTime);
-        option.value = chapter.id;
-        option.disabled = !!lock;
-        option.textContent = `${index + 1}. ${chapter.name}${lock ? ' · bloqueada' : ''}`;
-        return option;
-      });
-      chapterSelect.replaceChildren(...options);
-      if (options.some((option) => option.value === lastChapter && !option.disabled))
-        chapterSelect.value = lastChapter;
-      q1('[data-action="continue-route"]').hidden = !hasCheckpoint;
-      q1('[data-action="continue-arena"]').hidden = !hasArenaSave;
       q1('[data-action="continue-city"]').hidden = !hasCitySave;
-      q1('[data-action="continue"]').hidden = !(hasCheckpoint || hasArenaSave || hasCitySave);
-      results.hidden = true;
+      q1('[data-action="prologue"]').hidden = !completed;
+      q1('[data-action="city"]').textContent = hasCitySave ? 'Explorar do início' : 'Jogar';
       menu.hidden = false;
-      const best = records?.bestTime ? `Melhor rota ${formatTime(records.bestTime)}` : '';
-      const arena = records?.arenaScore ? `Arena ${records.arenaScore} pts` : '';
-      q1('#session-record').textContent = [best, arena, records?.extraDash ? 'Impulso extra liberado' : '']
-        .filter(Boolean)
-        .join('  ·  ');
+      q1('#session-record').textContent = '';
       showActions();
     },
     error(text) {
@@ -344,7 +288,7 @@ export function createMenu({ controls, audio, settings, applySettings, dispatch,
       capturing = null;
       for (const panel of sides) panel.hidden = true;
       side = null;
-      menu.hidden = results.hidden = settingsPanel.hidden = true;
+      menu.hidden = settingsPanel.hidden = true;
     },
     phoneSettings(slot, onClose) {
       closePhoneSettings = onClose;
@@ -352,51 +296,6 @@ export function createMenu({ controls, audio, settings, applySettings, dispatch,
       showSettings();
     },
     detachPhoneSettings,
-    result(data) {
-      menu.hidden = settingsPanel.hidden = true;
-      results.hidden = false;
-      following = data.next ?? null;
-      arenaResult = data.mode === 'arena' ? data.id : null;
-      arenaSeed = data.seed;
-      if (!arenaResult) lastChapter = data.id;
-      q1('#result-title').textContent = arenaResult
-        ? (data.cleared ? 'Arena vencida.' : 'Fim da partida.')
-        : (following ? 'Fase concluída.' : 'O bairro voltou a brilhar.');
-      q1('#result-chapter').textContent = data.chapter;
-      const nextButton = q1('[data-action="next"]');
-      nextButton.hidden = !following;
-      nextButton.textContent = following ? `Próxima fase · ${data.nextName}` : '';
-      q1('[data-action="retry-chapter"]').textContent = arenaResult ? 'Jogar outra partida' : 'Correr novamente';
-      q1('[data-action="retry-seed"]').hidden = !arenaResult || !Number.isInteger(arenaSeed);
-
-      const values = [
-        ['Tempo', formatTime(data.seconds)],
-        ['Estilo máximo', data.rank],
-        ['Pontuação', String(data.score)],
-        arenaResult ? ['Ondas vencidas', `${data.waves}/${data.totalWaves}`] : ['Retornos', String(data.deaths)],
-      ];
-      if (arenaResult && Number.isInteger(arenaSeed)) values.push(['Semente', String(arenaSeed)]);
-      q1('#result-details').replaceChildren(
-        ...values.map(([label, value]) => {
-          const item = document.createElement('div'),
-            name = document.createElement('span'),
-            stat = document.createElement('strong');
-          name.textContent = label;
-          stat.textContent = value;
-          item.append(name, stat);
-          return item;
-        }),
-      );
-      q1('#result-note').textContent = [
-        data.record ? 'Novo recorde.' : '',
-        data.unlocked ? 'Impulso extra liberado para as próximas partidas.' : '',
-        data.reward,
-        data.found ? 'Segredo encontrado.' : '',
-      ]
-        .filter(Boolean)
-        .join(' ');
-      visibleButtons()[0]?.focus();
-    },
     pad(action) {
       if (capturing) {
         if (action === 'back') {
@@ -407,11 +306,8 @@ export function createMenu({ controls, audio, settings, applySettings, dispatch,
         return;
       }
       if (action === 'up' || action === 'down') navigate(action === 'down' ? 1 : -1);
-      if (action === 'previous-chapter' || action === 'next-chapter') {
-        const direction = action === 'next-chapter' ? 1 : -1;
-        if (settingsPanel.hidden) selectChapter(direction);
-        else adjustSetting(direction);
-      }
+      if (!settingsPanel.hidden && (action === 'left' || action === 'right'))
+        adjustSetting(action === 'right' ? 1 : -1);
       if (action === 'confirm') {
         const tab = document.activeElement?.dataset.tab;
         if (tab && !settingsPanel.hidden) {

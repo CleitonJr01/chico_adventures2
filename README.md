@@ -1,6 +1,6 @@
 # Chico Origens
 
-Jogo de ação e parkour em terceira pessoa com visual BIT. ChicoNerd percorre quatro regiões para restabelecer a rede do bairro.
+Jogo de ação e parkour em terceira pessoa com visual BIT. Fuja de Levi Fera 007 e explore Itabuna City com ChicoNerd.
 
 ## Jogar
 
@@ -13,48 +13,25 @@ npm run dev
 
 Abra o endereço exibido pelo Vite em um navegador com WebGL 2.
 
-Na primeira partida, **Jogar** começa na casa do Chico com o prólogo 3D e um duelo tutorial com Levi Feras. Avance as falas com **Enter**, **F** ou **A** no controle. Siga as teclas na tela para escapar pela janela com Nami. Para repetir a abertura, use **Campanha → Rever prólogo**.
+Na primeira partida, **Jogar** começa na casa do Chico com o prólogo 3D e um duelo tutorial com Levi Feras. Avance as falas com **Enter**, **F** ou **A** no controle. Siga as teclas na tela para escapar pela janela com Nami. Depois da explosão, leve Nami até a escada marcada, aperte **F** e segure **W**. Use **Espaço** para subir se ficar pendurado. Pule o vão e pouse na laje marcada para concluir a fuga. Para repetir a abertura, use **Rever prólogo no menu principal**.
 
-Na **Baixa do Sinal**, atravesse a praça por baixo, suba pela rampa ou pelas escadas e conecte os telhados pelas passarelas e corrimãos. Aperte **F** perto de uma escada amarela e use frente ou trás para subir ou descer. O nome da loja no HUD indica que você pode consultar a vitrine com **F**.
+### Entregas na Rua da Rádio
+
+No mundo aberto, procure os dois balcões na mesma calçada da posição inicial. O de **Cartas** fica perto do início, a oeste da Avenida do Cacau. Atravesse a avenida para chegar ao de **Pizzas**. Pressione **F** ou **R3** no balcão. Cada turno tem três destinos, com 125 segundos para cartas ou 145 para pizzas.
+
+Siga o marcador e vire o Chico para o aro. Os pontos verdes indicam direção e alcance. Mantenha o arco livre de paredes e marquises e aperte **G** ou **↓** no direcional para lançar. A pizza tem menos alcance e faz uma curva mais alta. Em caso de erro, reposicione-se e tente de novo. O pagamento em fichas considera entregas, precisão e segundos restantes. Ao esgotar o tempo, as entregas concluídas ainda contam.
+
+### Exploração
+
+Em **Itabuna City**, atravesse a praça por baixo, suba pela rampa ou pelas escadas e conecte os telhados pelas passarelas e corrimãos. Aperte **F** perto de uma escada amarela e use frente ou trás para subir ou descer. O nome da loja no HUD indica que você pode consultar a vitrine com **F**.
 
 Pedestres e veículos circulam pela Baixa e por outros nove bairros ligados por ruas e calçadas. Explore a Praça do Cacau, atravesse os telhados e encontre as oito lagostas escondidas em pontos de parkour. Cada descoberta rende fichas para gastar nos balcões de **Cacau na Chapa** ou **Pique da Baixa**. Use **F** para consultar o preço.
 
-| Fase | Percurso | Chefe |
-| --- | --- | --- |
-| Distrito do Sinal | Cais, estamparia, silos e bairro das fornalhas | Operador de Rádio |
-| Metrô Afogado | Viaduto de carga, aterro leste, reservatórios e dique oeste | Toupeira de Ferro |
-| Telhados da Feira | Galerias aéreas, camelódromo, letreiros e pátio da madrugada | Regente de Néon |
-| Praça da Manutenção | Subestações, adutora, aqueduto e bairro de serviço | Zeladora do Núcleo |
-
-Cada rota principal tem dois percursos pelos bairros externos, três encontros antes do chefe e quatro checkpoints. As bordas pintadas indicam as plataformas de parkour. O marcador mostra distância, desnível e direção, inclusive quando o objetivo está fora da tela.
-
-Cada vitória libera a fase seguinte. Duas fases iniciais da campanha liberam dash extra e parry refletor. Concluir os Telhados da Feira libera a recuperação de uma carga de dash ao executar uma defesa perfeita no ar. O menu permite retomar um checkpoint ou repetir uma fase liberada.
-
-As ruas e calçadas conectam os bairros em cada mapa. Procure as rampas, escadas, passarelas e corrimãos nos lotes entre os prédios. A iluminação avança durante o jogo e completa um ciclo de dia, tarde e noite a cada seis minutos. À noite, postes e janelas se acendem. Os guias da campanha conversam com ChicoNerd usando um retrato por fala.
-
 ## Celular do ChicoNerd
 
-Pressione **Esc** ou **Start** no controle para abrir o celular. **Salvar** registra o último ponto seguro da exploração ou da campanha. Na Arena, salva o início da onda atual com as cartas e os itens obtidos. Abra **Continuar** no título e escolha o modo para retomar. Em **Opções**, você acessa os mesmos ajustes do menu principal. **Sair** pede confirmação antes de voltar ao título.
+Pressione **Esc** ou **Start** no controle para abrir o celular. **Salvar** registra o último ponto seguro da exploração. Use **Continuar** no título para retomá-la. Em **Opções**, você acessa os mesmos ajustes do menu principal. **Sair** pede confirmação antes de voltar ao título.
 
 O **Rádio** já vem com quatro faixas de som retrô. Em **Adicionar músicas**, você também pode escolher arquivos no dispositivo. As importações ficam neste navegador. O rádio usa o volume de música do jogo e suspende a trilha da fase enquanto toca. Você pode fechar o celular e seguir jogando com o rádio ligado.
-
-## Arena Livre
-
-Escolha um dos quatro mapas no menu **Arena livre**. Cada partida roguelike tem seis ondas com setores, criaturas e suprimentos sorteados. Entre a terceira e a quinta onda, dois desafios alteram a resistência, a agressividade ou a velocidade dos inimigos. Enfrente o chefe do mapa na sexta onda. Ao morrer, as melhorias e os itens se perdem. **Jogar outra partida** sorteia uma nova semente e **Repetir semente** permite tentar o mesmo sorteio. **Trocar mapa** no celular começa outra partida.
-
-Escolha uma de três cartas ao terminar cada uma das cinco primeiras ondas. As 11 cartas melhoram dano, proteção ou mobilidade e podem conceder cura ou itens. Entre ondas, as cargas de dash voltam e Chico recupera 6 de vida, além da cura de certas cartas.
-
-As primeiras duas cápsulas chegam após 15 segundos de jogo. Outras remessas chegam a cada minuto de combate. O aviso informa os itens, a direção e se caíram na rua ou no telhado. Siga o marcador dourado até a cápsula mais próxima. Cada cápsula fica no mapa por 2 min 30 s ou até ser coletada. Use **F** para guardar, **V** para trocar o item selecionado e **G** para usar. A bolsa tem três espaços, compartilhados com itens das cartas.
-
-| Item | Efeito |
-| --- | --- |
-| Mola de Salto | Dá impulso para alcançar um telhado ou corrigir a trajetória no ar |
-| Turbina de Rua | Acelera a corrida no chão e dá embalo para deslizar ou pular |
-| Placa de Impacto | Absorve um ataque durante os 10 segundos seguintes |
-| Kit de Campo | Recupera 35 de vida |
-| Bobina de Choque | Interrompe criaturas próximas e abre uma brecha no chefe |
-
-No ar, toque **T** para fazer a pose Abre-Asas. Use **T + frente** para Mergulho, **T + trás** para Tesoura e **T + esquerda ou direita** para Travessa. Dá para emendar duas poses diferentes por salto. Pouse com embalo para pontuar e use o rolamento em quedas fortes. Sair de um deslize, parede ou corrimão dá pontos extras. Com a carta **Circuito Acrobático**, pousar uma dupla após uma dessas saídas recupera uma carga de dash.
 
 ## Controles
 
@@ -73,18 +50,16 @@ No ar, toque **T** para fazer a pose Abre-Asas. Use **T + frente** para Mergulho
 | Dash | Shift | RB |
 | Deslizar ou entrar em grind | Ctrl | RT |
 | Conversar, escalar, ativar impulso ou pegar item | F | Clique no analógico direito |
-| Fazer uma manobra na exploração ou na Arena | T e direção | Clique no analógico esquerdo e direção |
-| Usar o item selecionado na Arena | G | Direcional ↓ |
-| Trocar o item selecionado na Arena | V | Direcional ↑ |
+| Fazer uma manobra no ar | T e direção | Clique no analógico esquerdo e direção |
+| Lançar carta ou pizza | G | Direcional ↓ |
 | Abrir ou guardar o celular | Esc | Start |
 | Avançar diálogo | Enter ou F | A ou clique no analógico direito |
-| Trocar de fase no menu principal | Seletor Fase | Direcional ← / → |
 
 Corra e acione o deslize para aproveitar o embalo. Pule durante o deslize para manter a velocidade no ar ou use um ataque leve para dar uma rasteira na direção do movimento. Alinhe o deslize ao corrimão verde para emendar um grind. No corrimão, pule com uma direção lateral para alcançar outra plataforma, dê dash ou ataque para sair.
 
 Aproxime-se de uma parede no ar para correr na lateral e pressione **Espaço** para se lançar para longe. Quando Chico agarrar uma borda, pressione **Espaço** para subir ou **Ctrl** para soltar. Você pode ligar o recentramento automático da câmera e ajustar a intensidade do impacto separadamente.
 
-Os cabos dourados ligam telhados e setores nos quatro mapas. Aproxime-se na direção do cabo e aperte **Ctrl** ou **RT** para surfar. O Chico acelera na descida e carrega o embalo ao saltar. Use o salto, o dash ou um ataque para sair antes do fim do cabo.
+Os cabos dourados ligam telhados e setores em Itabuna City. Aproxime-se na direção do cabo e aperte **Ctrl** ou **RT** para surfar. O Chico acelera na descida e carrega o embalo ao saltar. Use o salto, o dash ou um ataque para sair antes do fim do cabo.
 
 Os impulsionadores azuis são acionados com o comando de interação. As células verdes restauram uma carga de dash. O dash consome a mesma reserva no chão e no ar. São duas cargas, com uma terceira desbloqueável. Cada carga leva 0,8 segundo no chão para voltar, com um intervalo mínimo de 0,34 segundo entre impulsos.
 
@@ -111,6 +86,5 @@ As rotas que combinam deslizes e saltos de *Titanfall 2*, os ataques que aprovei
 
 Os assets são reproduzíveis com `python3 scripts/make-cast.py` e `python3 scripts/make-score.py`. A trilha usa FFmpeg. Para reproduzir a masterização das faixas principais, aponte `CHICO_SC4_PLUGIN` para o arquivo `sc4_1882.so` do plugin LADSPA SC4. Para jogar, os arquivos de áudio já estão no repositório.
 
-Na Arena, a música parte do tema do mapa e alterna com uma faixa compatível. Parkour e combate acrescentam percussão ao arranjo. Ao fim de um chefe, o tema do mapa volta de onde parou.
 
 Veja [referências, arquitetura, verificação e comparação visual](docs/campanha.md), a [auditoria da primeira versão do Distrito do Sinal](docs/overhaul.md) e a [revisão dos dois briefings item por item](docs/revisao.md).

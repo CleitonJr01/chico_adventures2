@@ -3,11 +3,11 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import castUrl from '../assets/elenco.glb?url';
 import civiliansUrl from '../assets/civis.glb?url';
-import heroUrl from '../assets/chiconerd-low-poly.glb?url';
+import heroUrl from '../assets/chiconerd-original.glb?url';
+import { bindChicoNerd } from './chiconerd-rig';
 import leviUrl from '../assets/levi-feras-low-poly.glb?url';
 import { clamp, lerpAngle, smoothstep as es } from '../engine/math';
 import { enrichHeroPose } from './character-performance';
-import { bindChicoNerd } from './chiconerd-rig';
 import { bindLevi } from './levi-rig';
 import { createHoodedSource, hoodedKinds } from './hooded-rig';
 const V3 = THREE.Vector3;
@@ -310,6 +310,15 @@ export function animRig(m, s, rdt) {
         lsx: -2.84 + rung * .29, lex: -.28, lsz: .18, rsx: -2.84 - rung * .29, rex: -.28, rsz: -.18,
         llx: -.23 + rung * .21, rlx: -.23 - rung * .21, lkx: .48, rkx: .48 });
     }
+    if (m.throwPose && md === 'free' && !s.phone) {
+      const {time,pizza} = m.throwPose;
+      const snap = es((time-.06)/.14);
+      const amount = es(time/.07)*(1-es((time-.21)/.22));
+      T.ty += (snap-.5)*1.35*amount;
+      T.rsx += (.8-snap*(pizza?2.15:2.75)-T.rsx)*amount;
+      T.rsz -= (pizza?1.22:.52)*(1-snap)*amount;
+      T.rex -= (1-snap)*amount;
+    }
     m.phone.visible = Boolean(s.phone);
     if (s.phone) {
       Object.assign(T, { y: 0.36, hx: 0.04, hd: 0.37, headYaw: -0.16, hz: 0,
@@ -360,9 +369,56 @@ export function animRig(m, s, rdt) {
   }
   m.sq += ((s.air ? 1 + clamp(s.vy * 0.008, -0.1, 0.16) : 1) - m.sq) * (1 - Math.exp(-13 * rdt));
   m.root.scale.set(1 / Math.sqrt(m.sq), m.sq, 1 / Math.sqrt(m.sq));
+  if (m.hero) {
+    const grip = s.gripEdge && (md === 'hang' ? 1 : 1 - es((s.u - .14) / .29));
+    m.root.position.z += ((grip ? .072 * grip : 0) - m.root.position.z) * k;
+    if (grip > .01) alignGrip(m, s.gripEdge, grip);
+  }
   if (m.tail) m.tail.rotation.x = clamp(0.15 + s.spd * 0.04, 0, 1.1) + Math.sin(tt * 9) * 0.12 * run;
   if (m.sw) trailStep(m, !!s.trail && s.at?.id !== 'slide-kick', s.col || [0.3, 0.75, 1]);
 }
+
+const shoulderPoint = new V3(), elbowPoint = new V3(), wristPoint = new V3(), wristTarget = new V3();
+const alongGrip = new V3(), facingGrip = new V3(), reach = new V3(), pole = new V3(), bendPoint = new V3();
+const currentDirection = new V3(), wantedDirection = new V3();
+const basis = new THREE.Quaternion(), change = new THREE.Quaternion(), armRest = new THREE.Quaternion();
+
+function aimJoint(joint, child, target, amount) {
+  joint.getWorldPosition(currentDirection);
+  wantedDirection.subVectors(target, currentDirection).normalize();
+  child.getWorldPosition(wristPoint);
+  currentDirection.subVectors(wristPoint, currentDirection).normalize();
+  joint.parent.getWorldQuaternion(basis).invert();
+  change.setFromUnitVectors(currentDirection.applyQuaternion(basis), wantedDirection.applyQuaternion(basis));
+  armRest.copy(joint.quaternion);
+  joint.quaternion.premultiply(change).slerp(armRest, 1 - amount);
+}
+
+function alignGrip(rig, edge, amount) {
+  const yaw = rig.g.rotation.y;
+  alongGrip.set(Math.cos(yaw), 0, -Math.sin(yaw));
+  facingGrip.set(Math.sin(yaw), 0, Math.cos(yaw));
+  for (const [shoulder, elbow, wrist, sign] of rig.gripArms) {
+    wristTarget.copy(edge).addScaledVector(alongGrip, sign * .22).addScaledVector(facingGrip, -.097);
+    wristTarget.y -= .09;
+    shoulder.getWorldPosition(shoulderPoint);
+    elbow.getWorldPosition(elbowPoint);
+    wrist.getWorldPosition(wristPoint);
+    const a = shoulderPoint.distanceTo(elbowPoint), b = elbowPoint.distanceTo(wristPoint);
+    reach.subVectors(wristTarget, shoulderPoint);
+    const length = clamp(reach.length(), Math.abs(a - b) + .001, a + b - .001);
+    reach.normalize();
+    pole.copy(alongGrip).multiplyScalar(sign).addScaledVector(facingGrip, -.45);
+    pole.addScaledVector(reach, -pole.dot(reach)).normalize();
+    const along = (a*a + length*length - b*b) / (2*length);
+    bendPoint.copy(shoulderPoint).addScaledVector(reach, along)
+      .addScaledVector(pole, Math.sqrt(Math.max(0, a*a - along*along)));
+    wristTarget.copy(shoulderPoint).addScaledVector(reach, length);
+    aimJoint(shoulder, elbow, bendPoint, amount);
+    aimJoint(elbow, wrist, wristTarget, amount);
+  }
+}
+
 const HERO_SC = 1.7;
 const HY = 0.36;
 const HLEG = 0.28;
@@ -376,7 +432,6 @@ export function prepareCast() {
     .then(([ensemble, model, civilians, levi]) => {
       const actors = new Map([...ensemble.scene.children, ...civilians.scene.children].map((actor) => [actor.name, actor]));
       const source = model.scene.getObjectByProperty('isMesh', true);
-      if (!source) throw new Error('Malha ChicoNerd ausente no modelo em assets.');
       actors.set('chico', bindChicoNerd(source));
       actors.set('levi', bindLevi(levi.scene.getObjectByProperty('isMesh', true)));
       for (const kind of hoodedKinds) actors.set(kind, createHoodedSource(kind));
@@ -424,7 +479,7 @@ export function createCastRig(assets, kind, scale = HERO_SC, scene = null) {
   const hero = kind === 'chico';
   let phone;
   if (hero) {
-    head.scale.setScalar(0.91);
+    head.scale.setScalar(.91);
     phone = new THREE.Mesh(new THREE.BoxGeometry(0.066, 0.105, 0.021),
       new THREE.MeshStandardMaterial({ color: 0x252638, roughness: 0.88 }));
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.053, 0.075),
@@ -453,6 +508,7 @@ export function createCastRig(assets, kind, scale = HERO_SC, scene = null) {
     knR,
     hdL,
     hdR,
+    gripArms: hero ? [[sL, eL, hdL, 1], [sR, eR, hdR, -1]] : null,
     phone,
     tail: tail ?? null,
     sw: tr ? hdR : null,

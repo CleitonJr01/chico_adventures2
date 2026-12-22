@@ -26,12 +26,14 @@ body:has(#npc-dialog:not([hidden])) :is(#scan, #game-fade[data-fading]) { z-inde
   right: max(1rem, calc((100vw - 66rem) / 2));
   bottom: clamp(.9rem, 4.2vh, 2.7rem);
   display: grid;
-  grid-template-columns: minmax(9rem, 33%) 1fr;
+  grid-template-columns: clamp(3.4rem, 9vw, 6rem) 1fr;
   align-items: end;
   isolation: isolate;
 }
 .dialog-portrait {
   z-index: 1;
+  align-self: center;
+  margin-left: .85rem;
   grid-area: 1 / 1;
   filter: drop-shadow(-3px 6px 4px #0b0911a6);
 }
@@ -47,38 +49,19 @@ body:has(#npc-dialog:not([hidden])) :is(#scan, #game-fade[data-fading]) { z-inde
   object-fit: contain;
   object-position: center bottom;
 }
-.dialog-face[data-speaker='ChicoNerd'] {
-  background-image: url('../assets/menu/chiconerd-expressoes.webp');
-  background-size: 300% 200%;
-  background-position: left top;
-}
-.dialog-face[data-expression='feliz'] { background-position: center top; }
-.dialog-face[data-expression='irritado'] { background-position: right top; }
-.dialog-face[data-expression='surpreso'] { background-position: left bottom; }
-.dialog-face[data-expression='assustado'] { background-position: center bottom; }
-.dialog-face[data-expression='pensativo'] { background-position: right bottom; }
-.dialog-face[data-speaker='Levi Feras'] {
-  background-size: 472% auto;
-  background-position: 7.2% 19%;
-}
-#npc-dialog[data-nami] .dialog-face {
-  aspect-ratio: 1;
-  width: 100%;
-  margin-inline: auto;
+.dialog-face:is([data-speaker='ChicoNerd'], [data-speaker='Levi Feras']) {
+  background-position: center;
+  background-size: cover;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #ffc65a;
 }
 #game-hud[data-prologue='scene'] :is(.vitals, .objective, .style-meter, #waypoint, #hint, #city-period, #interact-prompt, #boss, #msg) {
   visibility: hidden;
 }
-#game-hud[data-prologue='scene'] #npc-dialog {
-  grid-template-columns: minmax(7rem, min(29%, 32vh)) 1fr;
-}
-#game-hud[data-prologue='scene'] .dialog-copy {
-  padding-left: max(calc(min(29%, 32vh) + 1rem), 8.2rem);
-}
 .dialog-copy {
   grid-area: 1 / 1 / 2 / 3;
   min-height: 9.7rem;
-  padding: 1rem 1.15rem .9rem max(34%, 9.5rem);
+  padding: 1rem 1.15rem .9rem calc(clamp(3.4rem, 9vw, 6rem) + 1.5rem);
   color: #fcf2e3;
   background: #1c1629f5;
   border: 2px solid #f8df9b;
@@ -272,11 +255,13 @@ body:has(#npc-dialog:not([hidden])) :is(#scan, #game-fade[data-fading]) { z-inde
 
 @media (max-width: 540px) {
   #chico-phone { right: max(.62rem, env(safe-area-inset-right)); }
-  #npc-dialog { grid-template-columns: minmax(6.8rem, 35%) 1fr; }
-  .dialog-copy { min-height: 10rem; padding: .72rem .7rem .65rem max(36%, 7.1rem); }
+  #npc-dialog { grid-template-columns: 3.4rem 1fr; }
+  .dialog-copy { min-height: 10rem; padding: .72rem .7rem .65rem 4.9rem; }
   .dialog-copy p { font-size: .86rem; }
   .speaker-role { display: block; margin: .24rem 0 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   #chico-phone { transition: none; }
 }
+
+#field-effect { color: #b8f0e1; font: 700 .68rem/1.45 var(--mono); }

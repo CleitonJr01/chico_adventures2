@@ -86,6 +86,40 @@ test('a órbita manual tem prioridade sobre a mira, respeita os limites verticai
   assert.ok(Math.abs(orbit.view.pitch - 0.16) < 0.001);
 });
 
+test('a câmera segue a física interpolada e a vibração não altera o caminho da colisão', () => {
+  const player = {
+    pos: new Vector3(10, 1, 0), previous: new Vector3(9, 1, 0), vel: new Vector3(), grounded: false,
+    st: 'free', m: { g: new Object3D() },
+  };
+  player.m.g.position.set(-70, -30, 60);
+  const camera = new PerspectiveCamera();
+  let sweep;
+  const orbit = createCameraController({
+    scene: new Scene(), camera, player,
+    physics: { cameraFraction(from, to) { sweep = [from.clone(), to.clone()]; return .52; } },
+  });
+  orbit.update(1 / 60, 'play', .25);
+  assert.equal(sweep[0].x, 9.25);
+  for (let i = 0; i < 180; i++) orbit.update(1 / 60, 'play', .25);
+  const stopped = camera.position.clone();
+  orbit.view.shake = .7;
+  for (let i = 0; i < 20; i++) {
+    orbit.update(1 / 60, 'play', .25);
+    assert.ok(camera.position.distanceTo(stopped) < .001);
+  }
+});
+
+test('a borda usa a face tocada e rejeita puxar Chico para o lado em uma quina', async () => {
+  const { ledgePoints } = await vite.ssrLoadModule('/src/game/ledge.ts');
+  const box = { x: 0, z: 0, w: 4, d: 3, h: 4.25, zone: 0 };
+  const normal = new Vector3(0, 0, 1);
+  const hold = ledgePoints(box, normal, new Vector3(.45, 2.98, 2.02), .45);
+  assert.deepEqual(hold.edge.toArray(), [.45, 4.25, 1.5]);
+  assert.equal(hold.hang.x, hold.top.x);
+  assert.ok(hold.hang.z > 1.95 && hold.top.z < 1);
+  assert.equal(ledgePoints(box, normal, new Vector3(1.95, 2.98, 2.02), .45), null);
+});
+
 test('a direção no ar conserva velocidade e a inversão no chão responde sem interferir no eixo vertical', () => {
   const velocity = new Vector3(0, 9, 22);
   const turn = new Vector3(1, 0, 0);
@@ -864,11 +898,74 @@ test('escadas chegam a lajes sólidas e lagostas têm espaço para serem coletad
   }
 });
 
+test('entregas usam sacadas sólidas, lajes e trajetórias distintas', async () => {
+  const { deliveryRoutes,trajectory,payout } = await vite.ssrLoadModule('/src/game/deliveries.js');
+  const { layout } = cityChapter;
+  const routes = deliveryRoutes(layout.cityPlan);
+  assert.equal(routes.length,2);
+  for (const route of routes) {
+    assert.equal(route.stops.length,3);
+    for (const {type,at:[x,y,z]} of route.stops) {
+      if(type==='roof' || type==='balcony') assert.ok(supportsCityPoint(layout,[x,y-1,z]));
+    }
+  }
+  const start=new Vector3(), end=new Vector3(0,1.22,6);
+  const letter=trajectory(start,0,end,false), pizza=trajectory(start,0,end,true);
+  assert.ok(pizza.duration>letter.duration);
+  assert.ok(pizza.sample(new Vector3(),.5).y>letter.sample(new Vector3(),.5).y);
+  for(const arc of [letter,pizza]) assert.ok(arc.sample(new Vector3(),1).distanceTo(end)<.01);
+  assert.ok(trajectory(start,Math.PI,end,true).sample(new Vector3(),1).distanceTo(end)>1);
+  assert.equal(payout(0,3,70).coins,0);
+  assert.ok(payout(3,3,45).coins>payout(3,5,45).coins);
+  assert.ok(payout(2,3,0).coins>0);
+});
+
+test('os dois plantões rejeitam impactos na parede, pagam uma vez e encerram no prazo', async () => {
+  const { createDeliveries,deliveryRoutes }=await vite.ssrLoadModule('/src/game/deliveries.js');
+  const plan=cityChapter.layout.cityPlan;
+  const player={m:{},pos:new Vector3(),yaw:0,st:'free'};
+  const payments=[],results=[];
+  let blocked=true;
+  const previous=globalThis.document;
+  globalThis.document={createElement:()=>({getContext:()=>({
+    fillRect(){},strokeRect(){},fillText(){},measureText(){return {width:30};}
+  })})};
+  try {
+    const jobs=createDeliveries({scene:new Scene(),plan,player,controls:{clear(){}},
+      physics:{unobstructed:()=>!blocked},audio:{play(){}},fx:{burst(){}},
+      hud:{dialog:lines=>results.push(lines[0]),message(){}},wallet:{pay:n=>payments.push(n)}});
+    function shoot([x,y,z]) {
+      player.pos.set(x,y-1.22,z-2);
+      jobs.launch();
+      for(let i=0;i<60;i++) jobs.step(1/60);
+    }
+    for(const route of deliveryRoutes(plan)) {
+      player.pos.fromArray(route.start);
+      assert.ok(jobs.start());
+      blocked=true;
+      shoot(route.stops[0].at);
+      blocked=false;
+      for(const {at} of route.stops) shoot(at);
+      assert.match(results.at(-1).text,/3 de 3 entregas • 4 lançamentos • 75%/);
+      assert.ok(payments.at(-1)>0);
+      player.pos.fromArray(route.start);
+      assert.ok(jobs.start());
+      jobs.step(route.seconds+1);
+      jobs.step(1);
+      assert.equal(payments.at(-1),0);
+    }
+    assert.equal(payments.length,4);
+  } finally {
+    if(previous===undefined) delete globalThis.document;
+    else globalThis.document=previous;
+  }
+});
+
 test('a malha enviada do ChicoNerd conserva a pose de referência e articula os membros separadamente', async () => {
   const { readFile } = await import('node:fs/promises');
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
   const { bindChicoNerd } = await vite.ssrLoadModule('/src/game/chiconerd-rig.js');
-  const bytes = await readFile(new URL('../src/assets/chiconerd-low-poly.glb', import.meta.url));
+  const bytes = await readFile(new URL('../src/assets/chiconerd-original.glb', import.meta.url));
   const glb = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   const { scene } = await new GLTFLoader().parseAsync(glb, '');
   const source = scene.getObjectByProperty('isMesh', true);

@@ -145,6 +145,11 @@ export function createPrologueSet(scene, physics) {
   }
 
   return {
+    nami,
+    restoreNami() {
+      set.add(nami);
+      nami.scale.setScalar(1);
+    },
     activate(active) {
       set.visible = active;
       room.visible = true;

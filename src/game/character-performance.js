@@ -123,7 +123,7 @@ const mirroredCross = {
   llx: -0.44, rlx: -1.06, llz: 0.46, rlz: -0.38, lkx: 1.06, rkx: 1.52,
 };
 
-function poseAirTrick(pose, trick) {
+function poseAirTrick(pose, trick, chained) {
   const t = trick.elapsed / trickPoses[trick.kind].duration;
   const preparation = smoothstep(t / 0.19) * (1 - smoothstep((t - 0.19) / 0.27));
   const extension = smoothstep((t - 0.09) / 0.32) * (1 - smoothstep((t - 0.67) / 0.33));
@@ -134,6 +134,16 @@ function poseAirTrick(pose, trick) {
   pose.rex -= 0.22 * preparation;
   const target = trick.kind === 'cross' && trick.side < 0 ? mirroredCross : aerialPoses[trick.kind];
   blendPose(pose, target, extension);
+  if (chained) {
+    const side = trick.side || 1;
+    pose.rt += side * .6 * extension;
+    pose.hz -= side * .24 * extension;
+    pose.lsz += .45 * extension;
+    pose.rsz -= .45 * extension;
+    pose.llz += .34 * extension;
+    pose.rlz -= .34 * extension;
+    pose.rkx += .38 * extension;
+  }
 }
 
 export function enrichHeroPose(pose, state, clock, rig) {
@@ -192,9 +202,9 @@ export function enrichHeroPose(pose, state, clock, rig) {
       pose.rlx -= 0.27 * strong;
     }
   }
-  if (state.mode === 'free' && state.air && state.trick) poseAirTrick(pose, state.trick);
+  if (state.mode === 'free' && state.air && state.trick) poseAirTrick(pose, state.trick, state.chainedTrick);
   if (state.mode === 'free' && !state.air && state.landing > 0) {
-    const brace = clamp(state.landing / 0.19, 0, 1);
+    const brace = smoothstep(state.landing / 0.19) * (1 - .32 * clamp(speed / 16, 0, 1));
     pose.y -= 0.07 * brace;
     pose.hx += 0.36 * brace;
     pose.llx -= 0.32 * brace;

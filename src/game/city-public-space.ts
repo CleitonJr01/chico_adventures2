@@ -32,6 +32,15 @@ export function buildPublicSpace(scene: THREE.Scene, plan: CityPlan,
   };
   paint.customProgramCacheKey = () => 'itabuna-paving';
   const leaf = new THREE.MeshStandardMaterial({ roughness: .95, flatShading: true });
+  const wind = {value:0};
+  leaf.onBeforeCompile = shader => {
+    shader.uniforms.wind = wind;
+    shader.vertexShader = 'uniform float wind;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      transformed.x += .037*sin(wind+instanceMatrix[3].x+position.y)*max(0.,position.y+.5);
+    `);
+  };
+  leaf.onBeforeRender = () => { wind.value = performance.now()*.0016; };
   const lampMaterial = new THREE.MeshStandardMaterial({ roughness: .64, color: 0xffdeb0, emissive: 0xe17c33 });
   glowing.push(lampMaterial);
   const batches = new Map<string, { geometry: THREE.BufferGeometry; material: THREE.Material; shadow: boolean;
@@ -306,6 +315,62 @@ export function buildPublicSpace(scene: THREE.Scene, plan: CityPlan,
       box(at > top[1] - 1.08 ? 0xdba956 : 0x8c9188, x, at, z, eastWest ? .078 : .8, .062, eastWest ? .8 : .078, true);
   }
 
+  for (const [i,{kind,x,z,w,d,h,base=0}] of plan.landings.entries()) {
+    const accent = [0x087f89,0xe95447,0x465791,0xf69c23][i%4];
+    box(kind==='penthouse'?0xffedce:accent,x,(h+base)/2,z,w,h-base,d,true);
+    box(0xffcf54,x,h-.035,z,w+.04,.07,d+.04);
+    if(kind==='awning') {
+      for(let j=1;j<8;j+=2) box(0xfff2d5,x+w*(j-4)/8,h+.005,z,w/8,.012,d);
+    } else if(kind==='balcony' || kind==='bridge') {
+      for(const side of [-1,1]) {
+        const px=x+side*(w/2-.08);
+        box(0x344358,px,h+.34,z,.06,.68,.06);
+        box(0x344358,px,h+.68,z,.07,.07,d*.76);
+      }
+    } else {
+      box(0x324663,x,h-1,z,w+.04,.86,d+.04);
+      box(0x384157,x,h+1.1,z,.05,2.2,.05);
+      for(const y of [1.65,2]) box(0x384157,x,h+y,z,1,.04,.04);
+    }
+  }
+  for(const [i,b] of plan.buildings.entries()) {
+    if(b.front==='west') continue;
+    const side=b.front==='north'?-1:1;
+    const wall=b.z+side*b.d/2;
+    const x=b.x+b.w*.32;
+    box(0xfff4da,x,2.18,wall+side*.22,.84,.49,.42);
+    for(let j=0;j<4;j++) box(0x495463,x,2.04+.09*j,wall+side*.44,.62,.04,.025);
+    if(b.style==='rowhouse') {
+      box(0xfadba8,b.x,.05,wall+side*.42,1.4,.06,.84);
+      for(const sign of [-1,1]) {
+        const gx=b.x+sign*b.w*.32;
+        box(0x54874d,gx,.22,wall+side*.38,b.w*.31,.4,.54);
+        for(let j=-2;j<=2;j++) box(0xffedd2,gx+j*b.w*.06,.38,wall+side*.72,.09,.76,.06);
+        box(0xfce1ba,gx,.55,wall+side*.72,b.w*.31,.08,.08);
+      }
+    }
+    if(b.style==='rowhouse'||b.style==='apartment') {
+      const mx=b.x+(i%2?1:-1)*b.w*.24;
+      box(0xd53f38,mx,1.18,wall+side*.35,.66,.46,.38);
+      box(0x282838,mx,1.24,wall+side*.55,.47,.08,.03);
+    }
+  }
+  for(const {x,z,w,d,ix,iz} of plan.blocks) {
+    const bx=x-w/2+.64, bz=z+3;
+    add(cylinder,0x127568,bx,.56,bz,.56,.88,.56);
+    box(0x293c42,bx,1,bz,.61,.08,.61);
+    add(foliage,0x3f3a4c,bx,.34,bz+.63,.56,.6,.5);
+    box(0xffe4af,bx+.38,.13,bz+.84,.18,.01,.28);
+    if((ix+iz)%3===1) {
+      bench(bx+1,z,.12,1);
+      for(const end of [-1,1]) box(0x263858,bx+1+end*1.55,1.37,z,.09,2.5,.09);
+      box(0x0d9299,bx+1,2.65,z,3.55,.16,1.36,true);
+      box(0xffcc47,bx+1,2.31,z,3.15,.39,.1);
+    }
+    const wireZ=z-d/2+.49;
+    box(0x333143,x,5.1,wireZ,w*.56,.035,.035);
+    for(const sign of [-1,1]) box(0x54474b,x+sign*w*.28,2.6,wireZ,.09,5.2,.09);
+  }
   const color = new THREE.Color();
   for (const { geometry, material, shadow, pieces } of batches.values()) {
     const mesh = new THREE.InstancedMesh(geometry, material, pieces.length);

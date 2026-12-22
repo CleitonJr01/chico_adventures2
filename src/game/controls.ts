@@ -15,8 +15,7 @@ export const actions = [
   ['parry', 'APARAR', 'KeyR'],
   ['interact', 'CONVERSAR', 'KeyF'],
   ['trick', 'MANOBRA AÉREA', 'KeyT'],
-  ['item', 'USAR ITEM DA ARENA', 'KeyG'],
-  ['cycle-item', 'TROCAR ITEM DA ARENA', 'KeyV'],
+  ['item', 'LANÇAR ENTREGA', 'KeyG'],
 ] as const;
 
 export type Action = (typeof actions)[number][0];

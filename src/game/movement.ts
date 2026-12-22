@@ -49,7 +49,7 @@ export const movement = {
   roll: { duration: 0.35, cancel: 0.23, buffer: 0.23, minimumFall: 11, speed: 10 },
   wall: { duration: 1.12, jumpUp: 15, jumpAway: 10, jumpForward: 7, cooldown: 0.27, contactGrace: 0.13 },
   vault: { maxHeight: 1.42, duration: 0.24, exitSpeed: 10 },
-  mantle: { duration: 0.30, exitSpeed: 7, maximumRise: 2.02, reach: 1.25 },
-  ledge: { duration: 2.4, attachSpeed: 17, minRise: 0.8, maxFall: -17 },
+  mantle: { duration: 0.36, exitSpeed: 7, maximumRise: 1.48 },
+  ledge: { duration: 2.4, attachSpeed: 17, maxFall: -17 },
   climb: { speed: 4.8, attachSpeed: 15, reach: 1.5 },
 } as const;

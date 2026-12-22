@@ -224,6 +224,18 @@ export function createPhysics(layout: ArenaLayout) {
     return !world.intersectionWithShape(origin, UPRIGHT, standingProbe, solidOnly, characterGroups);
   }
 
+  function traversalClear(body: ActorBody, from: Vector3, to: Vector3) {
+    const character = characters.get(body);
+    if (!character) return false;
+    delta.subVectors(to, from);
+    if (delta.lengthSq() < 1e-10) return true;
+    origin.copy(from).y += character.halfHeight + SKIN;
+    const hit = world.castShape(origin, UPRIGHT, delta, character.collider.shape, 0, 1,
+      false, solidOnly, characterGroups);
+    // A time of one means the shape touches only at the requested endpoint.
+    return !hit || hit.time_of_impact >= .9999;
+  }
+
   function wallAt(position: Vector3, heading: Vector3, reach: number, height = .88) {
     origin.copy(position).y += height;
     delta.copy(heading);
@@ -241,6 +253,7 @@ export function createPhysics(layout: ArenaLayout) {
     jumpPadAt,
     groundSurface,
     freeToStand,
+    traversalClear,
     wallAt,
     unobstructed: (from: Vector3, to: Vector3, height = 0) => !cast(from, to, height),
     step: () => world.step(),

@@ -1,26 +1,21 @@
 import './ui/style.css';
 import './ui/settings.css';
-import './ui/arena-deck.css';
 import './ui/origens.css';
 import './ui/urban-menu.css';
 import { RetroRenderer } from './engine/retro-renderer';
 import { retroDefaults } from './engine/retro-config';
-import { chapterById, chapters, cityChapter } from './game/campaign';
-import { readArenaCheckpoint, readCheckpoint, readCityCheckpoint, readPrologueCompleted, savePrologueCompleted } from './game/progress';
+import { readCityCheckpoint, readPrologueCompleted, savePrologueCompleted } from './game/progress';
 import { createAudio } from './game/audio';
 import { createControls } from './game/controls';
-import { fieldSupplyInfo } from './game/field-supply-layout';
 import { createSettings } from './game/settings';
 import { createHud } from './ui/hud';
 import { createMenu } from './ui/menu';
-import { createArenaPanel } from './ui/arena-panel';
 import { createPhone } from './ui/phone';
 
 const controls = createControls();
 const audio = createAudio();
 const settings = createSettings();
 const hud = createHud(settings.values);
-const arenaPanel = createArenaPanel();
 const menu = createMenu({
   controls, audio, settings, applySettings, dispatch,
   onPanel(panel) {
@@ -33,8 +28,7 @@ const phone = createPhone({
   save: () => {
     if (!arena.save()) return null;
     audio.play('checkpoint');
-    return currentMode === 'arena' ? 'Arena salva no início da onda atual.'
-      : currentMode === 'city' ? 'Exploração salva no último ponto seguro.' : 'Rota salva no último ponto seguro.';
+    return 'Exploração salva no último ponto seguro.';
   },
 });
 const cityClock = { seconds: 0 };
@@ -43,12 +37,9 @@ let arena,
   playing = false,
   currentMode,
   inputUpListener,
-  createArena,
-  loadingStage = false,
-  lastArenaMap = 'sinal';
+  createArena;
 let lastCRT = settings.values.crt || retroDefaults.crt;
 let prologueCompleted = readPrologueCompleted();
-let prologueDestination = 'city';
 
 function stageFade() {
   if (settings.values.motion <= 0.1) return;
@@ -66,39 +57,16 @@ function applySettings() {
   arena?.resize();
 }
 
-async function play(mode, requestedChapter, seed, savedArena) {
-  if (!arena || playing || loadingStage) return;
+function play(mode) {
+  if (!arena || playing) return;
   controls.clear();
-  const cityMode = mode ? ['city','continue-city','prologue'].includes(mode) : arena.isCity;
-  const chapter = cityMode ? cityChapter :
-    chapterById(mode === 'continue-route' ? readCheckpoint()?.chapter : requestedChapter ?? arena.chapter);
   audio.ensure();
   phone.hide();
-  if (chapter.id !== arena.chapter || cityMode !== arena.isCity) {
-    loadingStage = true;
-    menu.hide();
-    hud.progress(35, 'Entrando em ' + chapter.name);
-    try {
-      const fresh = await buildStage(chapter);
-      arena.dispose();
-      arena = fresh;
-    } catch (error) {
-      console.error(error);
-      hud.finishLoading();
-      showMainMenu();
-      menu.error('Falha ao carregar ' + chapter.name + '. Tente novamente.');
-      return;
-    } finally {
-      loadingStage = false;
-    }
-    hud.finishLoading();
-  }
-  currentMode = mode === 'continue-route' ? 'route' : mode === 'continue-city' ? 'city' : mode || currentMode;
-  if (mode === 'arena') lastArenaMap = chapter.id;
+  if (mode) currentMode = mode === 'continue-city' ? 'city' : mode;
   playing = true;
   menu.hide();
   hud.playing(true);
-  arena.play(mode, seed, savedArena);
+  arena.play(mode);
   if (mode) stageFade();
   audio.play('start');
 }
@@ -119,69 +87,24 @@ function pause() {
 }
 
 function showPhone() {
-  phone.show({ arena: currentMode === 'arena', cards: arena.activeCards, period: arena.period });
+  phone.show({ period: arena.period });
 }
 
 function showMainMenu() {
   arena.present('tour');
-  menu.show(arena.records, arena.hasCheckpoint, Boolean(readArenaCheckpoint()), Boolean(readCityCheckpoint()));
+  menu.show(Boolean(readCityCheckpoint()), prologueCompleted);
 }
 
-async function returnToMainMenu() {
-  if (loadingStage) return;
-  if (!arena.isCity) {
-    loadingStage = true;
-    menu.hide();
-    hud.progress(35, 'Voltando a Itabuna City');
-    try {
-      const fresh = await buildStage(cityChapter);
-      arena.dispose();
-      arena = fresh;
-    } catch (error) {
-      console.error(error);
-      showMainMenu();
-      menu.error('Falha ao carregar Itabuna City.');
-      return;
-    } finally {
-      loadingStage = false;
-      hud.finishLoading();
-    }
-  }
-  showMainMenu();
-}
-
-function openArenaMap(fromPause) {
-  if (loadingStage || arenaPanel.active) return;
-  menu.hide();
-  phone.hide();
-  arenaPanel.map(
-    chapters,
-    (id) => play('arena', id),
-    () => fromPause ? showPhone() : showMainMenu(),
-    fromPause ? arena.chapter : lastArenaMap,
-  );
-}
-
-function dispatch(action, chapter, seed) {
-  if (action === 'arena' || action === 'arena-map') openArenaMap(action === 'arena-map');
-  else if (action === 'prologue' || (!prologueCompleted && (action === 'city' || (action === 'route' && chapter === 'sinal')))) {
-    prologueDestination = action === 'route' ? 'route' : 'city';
-    play('prologue');
-  } else if (action === 'city' || action === 'continue-city') play(action);
-  else if (action === 'continue-arena') {
-    const saved = readArenaCheckpoint();
-    if (saved) play('arena', saved.chapter, saved.seed, saved);
-  }
-  else if (action === 'route' || action === 'continue-route' || action === 'retry-arena')
-    play(action === 'retry-arena' ? 'arena' : action, chapter, seed);
-  else if (action === 'next') play('route', chapter);
+function dispatch(action) {
+  if (action === 'prologue' || (action === 'city' && !prologueCompleted)) play('prologue');
+  else if (action === 'city' || action === 'continue-city') play(action);
   else if (action === 'resume') play();
-  else if (action === 'restart') play(currentMode, arena.chapter);
+  else if (action === 'restart') play(currentMode);
   else if (action === 'menu') {
     phone.hide();
     phone.stopRadio();
     audio.mode('menu');
-    returnToMainMenu();
+    showMainMenu();
   }
 }
 
@@ -313,7 +236,6 @@ function attachInput() {
     7: 'slide',
     8: 'swap',
     10: 'trick',
-    12: 'cycle-item',
     13: 'item',
   };
   const active = new Set();
@@ -358,11 +280,11 @@ function attachInput() {
           }
         }
       } else {
-        const panel = arenaPanel.active ? arenaPanel : phone.active ? phone : menu;
+        const panel = phone.active ? phone : menu;
         if (pushed(12)) panel.pad('up');
         if (pushed(13)) panel.pad('down');
-        if (pushed(14)) panel.pad(panel === menu ? 'previous-chapter' : 'left');
-        if (pushed(15)) panel.pad(panel === menu ? 'next-chapter' : 'right');
+        if (pushed(14)) panel.pad('left');
+        if (pushed(15)) panel.pad('right');
         if (pushed(0)) panel.pad('confirm');
         if (pushed(1)) panel.pad('back');
         if (pushed(9) && panel === phone) dispatch('resume');
@@ -375,9 +297,8 @@ function attachInput() {
   requestAnimationFrame(samplePad);
 }
 
-function buildStage(chapter) {
+function buildStage() {
   return createArena({
-    chapter,
     controls,
     audio,
     hud,
@@ -388,41 +309,15 @@ function buildStage(chapter) {
       controls.clear();
       inputUpListener?.();
     },
-    async onPrologueComplete(lines) {
+    onPrologueComplete() {
       prologueCompleted = true;
       savePrologueCompleted();
       controls.clear();
       inputUpListener?.();
       leavePlay();
       arena.pause();
-      await play(prologueDestination, 'sinal');
-      if (playing) {
-        if (currentMode === 'city' && !readCityCheckpoint()) arena.save();
-        arena.prologueCall(lines);
-      }
-    },
-    onResult(result) {
-      leavePlay();
-      menu.result(result);
-    },
-    onReward(reward) {
-      playing = false;
-      controls.clear();
-      inputUpListener?.();
-      function confirm(id) {
-        if (!arena.chooseReward(id)) {
-          arenaPanel.reward(reward, confirm);
-          return;
-        }
-        playing = true;
-      }
-      arenaPanel.reward(reward, confirm);
-    },
-    onItems(items, selected) {
-      const name = fieldSupplyInfo[items[selected]]?.name;
-      const label = name ? `${name} · ${selected + 1}/${items.length}` : null;
-      const key = (action) => controls.code(action).replace(/^(Key|Digit)/, '');
-      arenaPanel.item(label, key('item'), items.length > 1 ? key('cycle-item') : null);
+      play('city');
+      if (playing && currentMode === 'city' && !readCityCheckpoint()) arena.save();
     },
   });
 }
@@ -443,7 +338,7 @@ async function boot() {
   try {
     hud.progress(35, 'Carregando ChicoNerd e a cidade');
     ({ createArena } = await import('./game/arena'));
-    arena = await buildStage(cityChapter);
+    arena = await buildStage();
     audio.mode('menu');
     attachInput();
     hud.finishLoading();

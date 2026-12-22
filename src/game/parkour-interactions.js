@@ -1,10 +1,9 @@
 import * as THREE from 'three';
-import { parkourItems } from './parkour-items';
 import { restoreDash } from './dash';
 
 const EGG_KEY = 'chico.easter.v1';
 
-export function createParkourInteractions({ chapter, scene, player, launch, controls, hud, style, audio }) {
+export function createParkourInteractions({ plan, scene, player, launch, controls, hud, style, audio }) {
   let found = new Set();
   try {
     const saved = JSON.parse(localStorage.getItem(EGG_KEY) ?? '[]');
@@ -24,8 +23,7 @@ export function createParkourInteractions({ chapter, scene, player, launch, cont
   const dashColor = new THREE.MeshBasicMaterial({ color: 0x89ffd1 });
   const eggColor = new THREE.MeshBasicMaterial({ color: 0xf2b856 });
 
-  const city = chapter.layout.cityPlan;
-  const items = (city?.parkourItems ?? parkourItems[chapter.id] ?? []).map((item, index) => {
+  const items = plan.parkourItems.map((item, index) => {
     const group = new THREE.Group();
     group.position.fromArray(item.at);
     let display;
@@ -45,7 +43,7 @@ export function createParkourInteractions({ chapter, scene, player, launch, cont
       group.add(display);
     }
     scene.add(group);
-    return { ...item, key: (city ? 'itabuna' : chapter.id) + '/' + item.kind + '/' + index, group, display, recharge: 0 };
+    return { ...item, key: 'itabuna' + '/' + item.kind + '/' + index, group, display, recharge: 0 };
   });
 
   function reachable(item) {

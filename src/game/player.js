@@ -16,6 +16,7 @@ import { animRig } from './rig';
 import { movement as move } from './movement';
 import { movementState, steerMomentum } from './locomotion';
 import { railPath } from './rail-path';
+import { ledgePoints } from './ledge';
 import { advanceDash, canDash, createDash, restoreDash, spendDash } from './dash';
 import {
   advanceTrick, beginTrick, createTrickSequence, landTricks, linkTrick, maxTricks, trickFromInput, trickPoses,
@@ -37,6 +38,7 @@ export function createPlayer(spawn, rig) {
     freestyle: false,
     motionState: 'Idle',
     grip: null,
+    mantleEdge: null,
     wallContact: 0,
     fieldBoost: 0,
     fieldShield: 0,
@@ -242,6 +244,10 @@ export function createPlayerController({
     if (!input) return;
     if (ready && beginTrick(P.tricks, input.trick, P.pos.x, P.pos.z)) {
       P.trickInput = null;
+      const {x,y,z}=P.pos;
+      fx.pixel?.('star',x,y+1.22,z,5,3,P.vel);
+      fx.pixel?.('lobster',x,y+.87,z,2,3.8,P.vel);
+      fx.pixel?.('speed',x,y+.7,z,3,1,P.vel);
       const name = trickPoses[input.trick.kind].name.toUpperCase();
       hud.message(`${name} · ${P.tricks.started.length}/${maxTricks}`);
     } else if ((input.time -= dt) <= 0) P.trickInput = null;
@@ -456,23 +462,29 @@ export function createPlayerController({
   }
 
   const stance = new V3();
+  const travelTarget = new V3();
   const contactDirection = new V3();
-  function startMantle(o, n, vault = false, finalPoint) {
-    const destination = finalPoint ?? stance.set(
-      n.x ? o.x + n.x * (o.w / 2 - P.r - .15) : P.pos.x,
-      o.h,
-      n.z ? o.z + n.z * (o.d / 2 - P.r - .15) : P.pos.z,
-    );
+  const clearTraversal = (from, to) => physics.traversalClear?.(P, from, to) ?? true;
+  function startMantle(destination, normal, vault = false, edge = null) {
     if (physics.freeToStand && !physics.freeToStand(destination)) return false;
+    const raised = stance.copy(P.pos);
+    raised.y = Math.max(P.pos.y, destination.y + .045);
+    travelTarget.copy(destination).y = raised.y;
+    if (!clearTraversal(P.pos, raised) || !clearTraversal(raised, travelTarget) ||
+      !clearTraversal(travelTarget, destination)) return false;
     P.st = vault ? 'vault' : 'mantle';
     P.parkourTime = 1.5;
     P.boostTime = 0;
     P.traverseSpeed = Math.hypot(P.vel.x, P.vel.z);
     P.t = 0;
-    P.mn = n.clone();
+    P.mn = normal.clone();
     P.m0 = P.pos.clone();
     P.m1 = destination.clone();
-    P.mh = o.h;
+    P.mh = raised.y;
+    P.mantleEdge = edge;
+    P.grip = null;
+    P.grounded = false;
+    P.coy = 0;
     P.jbuf = 0;
     P.vel.set(0, 0, 0);
     P.jumps = 1;
@@ -483,26 +495,26 @@ export function createPlayerController({
     return true;
   }
   function contactAhead(direction) {
-    if (P.wb && P.wk) return { platform: P.wb, normal: P.wk };
-    return physics.wallAt?.(P.pos, direction, move.mantle.reach, .49) ??
-      (!P.grounded ? physics.wallAt?.(P.pos, direction, move.mantle.reach, 1.26) : null);
+    if (P.wb && P.wk && direction.dot(P.wk) < -.22) return { platform: P.wb, normal: P.wk };
+    return physics.wallAt?.(P.pos, direction, P.r + .23, .49) ??
+      (!P.grounded ? physics.wallAt?.(P.pos, direction, P.r + .23, .92) : null) ??
+      // A thin balcony lip can pass between the waist and shoulder probes during a fall.
+      (!P.grounded && P.vel.y<0 ? physics.wallAt?.(P.pos, direction, P.r + .23, 1.16) : null);
   }
-  function grabLedge(platform, normal) {
-    const rise = platform.h - P.pos.y;
-    if (platform.h < 1.35 || rise < move.ledge.minRise || rise > move.mantle.maximumRise ||
-      P.vel.y > -1 || P.vel.y < move.ledge.maxFall) return false;
-    const x = normal.x ? platform.x + normal.x * (platform.w / 2 + P.r + .04) : P.pos.x;
-    const z = normal.z ? platform.z + normal.z * (platform.d / 2 + P.r + .04) : P.pos.z;
-    const at = new V3(x, platform.h - 1.27, z);
-    const top = at.clone().addScaledVector(normal, -(P.r + .81));
-    top.y = platform.h;
-    if (physics.freeToStand && !physics.freeToStand(top)) return false;
-    P.grip = { at, normal: normal.clone(), top, speed: Math.hypot(P.vel.x, P.vel.z) };
+  function mantleFromWall(platform, normal) {
+    const ledge = ledgePoints(platform, normal, P.pos, P.r);
+    return ledge && startMantle(ledge.top, ledge.outward, false, ledge.edge);
+  }
+  function grabLedge(points) {
+    const { edge, outward, hang, top } = points;
+    if (edge.y < 1.35 || Math.abs(hang.y - P.pos.y) > .23 || P.vel.y > -1 || P.vel.y < move.ledge.maxFall ||
+      !clearTraversal(P.pos, hang)) return false;
+    P.grip = { edge, at: hang, normal: outward, top, speed: Math.hypot(P.vel.x, P.vel.z) };
     P.st = 'hang';
     P.t = P.coy = 0;
     P.vel.set(0, 0, 0);
     P.grounded = false;
-    P.yaw = Math.atan2(-normal.x, -normal.z);
+    P.yaw = Math.atan2(-outward.x, -outward.z);
     hud.message('BORDA · PULE PARA SUBIR');
     audio.play('wallGrab');
     return true;
@@ -515,7 +527,12 @@ export function createPlayerController({
   function interactClimb() {
     const point = nearbyClimb();
     if (!point) return false;
-    P.grip = point;
+    const { foot, exit } = point;
+    const outward = new V3(foot[0] - exit[0], 0, foot[2] - exit[2]).normalize();
+    const track = new V3(...foot).addScaledVector(outward, .08);
+    track.y = P.pos.y;
+    if (!clearTraversal(P.pos, track)) return false;
+    P.grip = { ...point, track, outward };
     P.st = 'climb';
     P.grounded = false;
     P.t = P.coy = 0;
@@ -742,6 +759,7 @@ export function createPlayerController({
     const id = movementInput?.clone().normalize();
     const has = !!id;
     let gs = 1;
+    let traversed = false;
     const a = P.atk;
     const act = () => {
       if (engageParry() || tryGrind(id)) return true;
@@ -775,20 +793,22 @@ export function createPlayerController({
       gs = P.vel.y < 0 ? move.jump.fallGravity : 1;
       const edge = has && (P.jbuf > 0 || !P.grounded) ? contactAhead(id) : null;
       const wb = edge?.platform, wk = edge?.normal;
+      const rise = wb ? wb.h - P.pos.y : 0;
+      const ledge = wb && rise > .02 && rise <= move.mantle.maximumRise ? ledgePoints(wb, wk, P.pos, P.r) : null;
       if (
         P.grounded &&
         P.jbuf > 0 &&
-        wb &&
-        wk &&
+        ledge &&
         has &&
         id.dot(wk) < -0.55 &&
-        wb.h - P.pos.y >= .24 && wb.h - P.pos.y <= move.vault.maxHeight &&
-        startMantle(wb, wk, true)
+        rise >= .24 && rise <= move.vault.maxHeight &&
+        startMantle(ledge.top, ledge.outward, true, ledge.edge)
       ) {
         /* Keep the approach speed for the vault exit. */
-      } else if (!P.grounded && wb && wk && has && id.dot(wk) < -0.28 && P.wcool <= 0 &&
-        P.pos.y < wb.h && P.pos.y >= wb.h - move.mantle.maximumRise &&
-        (P.vel.y >= 0 || P.jbuf > 0 ? startMantle(wb, wk) : grabLedge(wb, wk))) {
+      } else if (!P.grounded && ledge && has && id.dot(wk) < -0.28 && P.wcool <= 0 &&
+        (P.vel.y >= 0 || P.jbuf > 0
+          ? startMantle(ledge.top, ledge.outward, false, ledge.edge)
+          : grabLedge(ledge))) {
         /* The facing and trajectory choose a mantle or a ledge catch. */
       } else if (!P.grounded && wk && wb.h > P.pos.y + 1.3 && P.wcool <= 0 &&
         P.jbuf > 0 && (P.wk || id.dot(wk) < -.24)) {
@@ -805,12 +825,14 @@ export function createPlayerController({
         fx.burst(P.pos.x, P.pos.y + 1, P.pos.z, 6, fx.SM2);
       } else act();
     } else if (P.st === 'hang') {
-      const { at, normal, top, speed } = P.grip;
-      P.pos.lerp(at, 1 - Math.exp(-move.ledge.attachSpeed * dt));
-      if (P.jbuf > 0 && startMantle({ h: top.y }, normal, false, top)) {
+      const { at, normal, top, speed, edge } = P.grip;
+      travelTarget.copy(P.pos).lerp(at, 1 - Math.exp(-move.ledge.attachSpeed * dt));
+      const attached = clearTraversal(P.pos, travelTarget);
+      if (attached) P.pos.copy(travelTarget);
+      const flow = P.freestyle && P.jumpHeld && id && id.dot(normal)<-.65 && P.t>.09;
+      if (attached && (P.jbuf > 0 || flow) && startMantle(top, normal, false, edge)) {
         P.traverseSpeed = speed * .8;
-        P.grip = null;
-      } else if (P.slideBuffer > 0 || P.t > move.ledge.duration || (id && id.dot(normal) > .65)) {
+      } else if (!attached || P.slideBuffer > 0 || P.t > move.ledge.duration || (id && id.dot(normal) > .65)) {
         P.st = 'free';
         P.grip = null;
         P.wcool = .33;
@@ -818,19 +840,20 @@ export function createPlayerController({
         P.vel.copy(normal).multiplyScalar(2.3);
       }
     } else if (P.st === 'climb') {
-      const { foot, top, exit } = P.grip;
+      const { foot, top, exit, track, outward } = P.grip;
       const blend = 1 - Math.exp(-move.climb.attachSpeed * dt);
-      P.pos.x += (foot[0] - P.pos.x) * blend;
-      P.pos.z += (foot[2] - P.pos.z) * blend;
       const [, vertical] = movementAxes();
       P.climbRate = vertical;
-      P.pos.y = clamp(P.pos.y + vertical * move.climb.speed * dt, foot[1], top[1]);
+      travelTarget.copy(P.pos);
+      travelTarget.x += (track.x - P.pos.x) * blend;
+      travelTarget.z += (track.z - P.pos.z) * blend;
+      travelTarget.y = clamp(P.pos.y + vertical * move.climb.speed * dt, Math.min(foot[1], P.pos.y), top[1]);
+      if (clearTraversal(P.pos, travelTarget)) P.pos.copy(travelTarget);
       if (P.pos.y >= top[1] - .05 && vertical > 0) {
         const destination = new V3(...exit);
-        const outward = contactDirection.set(foot[0] - exit[0], 0, foot[2] - exit[2]).normalize();
-        if (startMantle({ h: destination.y }, outward, false, destination))
-          P.grip = null;
-      } else if (P.jbuf > 0 || P.slideBuffer > 0 || (vertical < 0 && P.pos.y === foot[1])) {
+        startMantle(destination, outward);
+      }
+      if (P.st === 'climb' && (P.jbuf > 0 || P.slideBuffer > 0 || (vertical < 0 && P.pos.y <= foot[1] + .001))) {
         P.st = 'free';
         P.grip = null;
         P.wcool = .3;
@@ -1025,8 +1048,8 @@ export function createPlayerController({
         wallKick(P.wnn, tg, P.wd);
       } else if (P.dbuf > 0 && startDash()) {
         /* O dash assume o estado do jogador. */
-      } else if (P.wb && P.wk && !P.wn && P.t > .08 &&
-        P.pos.y >= P.wb.h - move.mantle.maximumRise && startMantle(P.wb, P.wk)) {
+      } else if (P.wb && P.wk && !P.wn && P.t > .08 && Math.abs(P.wb.h - P.pos.y) <= move.mantle.maximumRise &&
+        mantleFromWall(P.wb, P.wk)) {
         /* Carry into the top deck. */
       } else if (P.wallContact <= 0) {
         P.st = 'free';
@@ -1035,26 +1058,36 @@ export function createPlayerController({
     } else if (P.st === 'mantle' || P.st === 'vault') {
       const vault = P.st === 'vault';
       const traverse = vault ? move.vault : move.mantle;
-      const lift = vault ? .21 : .39;
       const u = clamp(P.t / traverse.duration, 0, 1),
-        up = es(clamp(u / (vault ? .50 : .62), 0, 1)),
-        fw = es(clamp((u - lift) / (1 - lift), 0, 1));
-      P.pos.set(
+        lift = vault ? .36 : .46,
+        up = es(clamp(u / lift, 0, 1)),
+        fw = es(clamp((u - lift) / (.89 - lift), 0, 1)),
+        settle = es(clamp((u - .89) / .11, 0, 1));
+      travelTarget.set(
         P.m0.x + (P.m1.x - P.m0.x) * fw,
-        P.m0.y + (P.mh - P.m0.y) * up,
+        P.m0.y + (P.mh - P.m0.y) * up + (P.m1.y - P.mh) * settle,
         P.m0.z + (P.m1.z - P.m0.z) * fw,
       );
+      const clear = clearTraversal(P.pos, travelTarget);
+      if (clear) P.pos.copy(travelTarget);
+      traversed = true;
       P.vel.set(0, 0, 0);
       gs = 0;
       P.yaw = Math.atan2(-P.mn.x, -P.mn.z);
-      if (u >= 1) {
+      if (!clear || u >= 1) {
         P.st = 'free';
-        P.pos.y = P.mh;
-        const exitSpeed = Math.max(traverse.exitSpeed, Math.min(20, P.traverseSpeed * .91));
-        P.vel.set(-P.mn.x * exitSpeed, 0, -P.mn.z * exitSpeed);
-        P.boostTime = .23;
-        P.rn = Math.max(P.rn, move.run.thresholds[0]);
-        fx.dust(P.pos.x, P.pos.y + 0.1, P.pos.z, 6, 2.5);
+        P.mantleEdge = null;
+        P.wcool = .16;
+        if (clear) {
+          const exitSpeed = Math.max(traverse.exitSpeed, Math.min(20, P.traverseSpeed * .91));
+          P.vel.set(-P.mn.x * exitSpeed, 0, -P.mn.z * exitSpeed);
+          if (P.freestyle && id && id.dot(P.mn)<=0) {
+            P.vel.lerp(id.clone().multiplyScalar(exitSpeed),.48).setLength(exitSpeed);
+          }
+          P.boostTime = .23;
+          P.rn = Math.max(P.rn, move.run.thresholds[0]);
+          fx.dust(P.pos.x, P.pos.y + 0.1, P.pos.z, 6, 2.5);
+        }
       }
     } else if (P.st === 'hurt') {
       approach(P.vel, 0, 0, 20 * dt);
@@ -1063,7 +1096,7 @@ export function createPlayerController({
     if (parkourTricks()) stepTricks(dt);
     const was = P.grounded,
       vy = P.vel.y;
-    if (!['mantle', 'vault', 'grind', 'hang', 'climb'].includes(P.st)) physics.move(P, dt, gs);
+    if (!traversed && !['mantle', 'vault', 'grind', 'hang', 'climb'].includes(P.st)) physics.move(P, dt, gs);
     const landed = !was && P.grounded;
     if (P.grounded) {
       const pad = physics.jumpPadAt(P.pos);
@@ -1159,10 +1192,13 @@ export function createPlayerController({
         takeoff: P.takeoff,
         gesture: P.gesture,
         trick: P.tricks.active,
+        chainedTrick: P.tricks.completed.length > 0,
         landing: P.landing,
         slideLean: P.slideLean,
         cable: P.rail?.track.cable,
         climbRate: P.climbRate,
+        gripEdge: phone ? null : P.st === 'hang' ? P.grip?.edge :
+          P.st === 'mantle' || P.st === 'vault' ? P.mantleEdge : null,
         groundForward: P.grounded && !phone ? -(
           P.groundNormal.x * Math.sin(P.yaw) + P.groundNormal.z * Math.cos(P.yaw)
         ) / Math.max(.7, P.groundNormal.y) : 0,

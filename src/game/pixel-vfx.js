@@ -13,6 +13,8 @@ export const pixelEffects = {
     sparks: { row: 3, life: 0.29, gravity: 16, lift: 3.9, width: 0.27 },
     speed: { row: 4, life: 0.19, gravity: 0, lift: 0, width: 0.72 },
     steam: { row: 5, life: 0.77, gravity: -0.5, lift: 0.79, width: 0.49 },
+    star: { row: 7, life: .38, gravity: 6, lift: 2.1, width: .27 },
+    lobster: { row: 8, life: .42, gravity: 6, lift: 1.8, width: .32 },
     wall: { row: 6, life: 0.35, gravity: 9, lift: 1.7, width: 0.39 },
   },
 };
@@ -39,7 +41,30 @@ function spriteAtlas() {
         cy = row * size;
       ctx.save();
       ctx.translate(cx, cy);
-      if (row === 3 || row === 4 || row === 6) {
+      if (row === 7) {
+        ctx.translate(8,8);
+        ctx.rotate(f*.23);
+        ctx.fillStyle='#ffd323';
+        ctx.beginPath();
+        for(let i=0;i<10;i++) {
+          const r=i%2?3:7;
+          ctx.lineTo(r*Math.sin(i*Math.PI/5),-r*Math.cos(i*Math.PI/5));
+        }
+        ctx.fill();
+      } else if (row === 8) {
+        ctx.fillStyle='#ff3927';
+        ctx.fillRect(6,5,4,8);
+        ctx.fillRect(5,13,6,2);
+        for(const x of [1,11]) {
+          ctx.fillRect(x,2+f%2,4,4);
+          ctx.fillRect(x+1,5,2,3);
+          ctx.fillRect(x+1,7,4,1);
+          ctx.fillRect(x<5?4:10,9,2,2);
+        }
+        ctx.fillStyle='#fff4bf';
+        ctx.fillRect(6,6,1,2);
+        ctx.fillRect(9,6,1,2);
+      } else if (row === 3 || row === 4 || row === 6) {
         for (let j = 0; j < 7 - f; j++) {
           const x = Math.floor(2 + random() * 11),
             y = Math.floor(2 + random() * 11);

@@ -16,6 +16,7 @@ const attackPatterns = {
 };
 
 export function createEnemies({
+  layout,
   scene,
   camera,
   player,
@@ -74,6 +75,16 @@ export function createEnemies({
     const spec = archetypes[kind];
     const creature = creatureKinds.includes(kind);
     const rig = creature ? createCreatureRig(kind, scene) : createCastRig(cast, kind, (1.78 * spec.scale) / 0.79, scene);
+    if (layout?.cityPlan && kind === 'gunner') {
+      const pistol = new THREE.Mesh(new THREE.BoxGeometry(.14,.16,.52),
+        new THREE.MeshStandardMaterial({color:0x242333}));
+      pistol.position.set(0,.14,.25);
+      const muzzle = new THREE.Mesh(new THREE.BoxGeometry(.11,.12,.15),
+        new THREE.MeshStandardMaterial({color:0xf5af45}));
+      muzzle.position.z=.31;
+      pistol.add(muzzle);
+      rig.hdR.add(pistol);
+    }
     rig.g.visible = false;
     const bar = new THREE.Group();
     const fill = new THREE.Mesh(barFill, new THREE.MeshBasicMaterial({ color: spec.color }));
@@ -553,6 +564,7 @@ export function createEnemies({
 
   return {
     setRoster,
+    hideActors() { for (const e of enemies) e.m.g.visible=false; },
     get liveCount() {
       return enemies.filter((enemy) => enemy.active && enemy.hp > 0).length;
     },

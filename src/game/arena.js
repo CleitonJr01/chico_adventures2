@@ -1,10 +1,10 @@
+import { createPlannedCity } from './planned-city';
+import { createDeliveries } from './deliveries';
 import { PerspectiveCamera } from 'three';
 import { FIXED_STEP, startFrameLoop } from '../engine/frame-loop';
-import { arenaWaves, createArenaRun } from './arena-run';
 import { createCameraController } from './camera';
 import { createDash } from './dash';
 import { createEffects } from './effects';
-import { createFieldSupplies } from './field-supplies';
 import { createEnemies } from './enemies';
 import { createMission } from './mission';
 import { movement } from './movement';
@@ -16,18 +16,17 @@ import { createCastRig, prepareCast } from './rig';
 import { createScenery } from './scenery';
 import { createStyle } from './style';
 
-export async function createArena({ chapter, controls, audio, hud, renderer, cityClock, settings, onResult, onReward, onItems, onPrologueScene, onPrologueComplete }) {
-  const { layout } = chapter;
-  const isCity = Boolean(layout.cityPlan);
+export async function createArena({ controls, audio, hud, renderer, cityClock, settings, onPrologueScene, onPrologueComplete }) {
+  const layout = createPlannedCity();
   const [cast, urban, opening, places] = await Promise.all([
     prepareCast(),
-    isCity ? import('./living-city') : null,
-    isCity ? import('./prologue') : null,
-    isCity ? import('./city-attractions') : null,
+    import('./living-city'),
+    import('./prologue'),
+    import('./city-attractions'),
   ]);
   const physics = createPhysics(layout);
-  hud.progress(70, 'Montando ' + chapter.name);
-  const { scene, followLight, sun } = createScenery(layout, chapter.art);
+  hud.progress(70, 'Montando Itabuna City');
+  const { scene, followLight, sun } = createScenery(layout);
   const rig = createCastRig(cast, 'chico', 1.7, scene);
   const camera = new PerspectiveCamera(70, 1, 0.1, layout.radius * 2 + 140);
   const player = createPlayer(layout.playerSpawn, rig);
@@ -39,12 +38,9 @@ export async function createArena({ chapter, controls, audio, hud, renderer, cit
   const style = createStyle((rank) => audio.play('rank', rank.length));
   let playing = false;
   let phoneOpen = false;
-  let storyCall = false;
   let presentation = 'tour';
   let period = 'Dia';
   let defeated = false;
-  let run = null;
-  let itemSlot = 0;
 
   const context = {
     player,
@@ -72,13 +68,7 @@ export async function createArena({ chapter, controls, audio, hud, renderer, cit
   const city = urban?.createLivingCity({ scene, cast, player, settings, physics, audio, fx,
     onVehicleHit: playerController.takeHit, cityPlan: layout.cityPlan });
   const attractions = places?.createCityAttractions({ scene, cast, player, hud, audio, cityPlan: layout.cityPlan });
-  const rosterKinds = new Map();
-  const waveRosters = isCity ? [[{ kind: 'levi' }]] : arenaWaves(chapter).map((wave) => wave.roster);
-  for (const roster of [...chapter.objectives.map((objective) => objective.roster ?? []), ...waveRosters]) {
-    const count = new Map();
-    for (const { kind } of roster) count.set(kind, (count.get(kind) ?? 0) + 1);
-    for (const [kind, size] of count) rosterKinds.set(kind, Math.max(size, rosterKinds.get(kind) ?? 0));
-  }
+  const rosterKinds = new Map([['levi', 1], ['gunner', 3]]);
   const enemyController = createEnemies({
     ...context,
     layout,
@@ -93,26 +83,13 @@ export async function createArena({ chapter, controls, audio, hud, renderer, cit
   });
   physics.register(player, 1.7);
   const parkour = createParkourInteractions({
-    chapter, scene, player, launch: playerController.launch, controls, hud, style, audio,
+    plan: layout.cityPlan, scene, player, launch: playerController.launch, controls, hud, style, audio,
   });
-  const fieldSupplies = createFieldSupplies({
-    chapter, scene, camera, player, controls, hud, audio, physics,
-    collect(kind) {
-      if (!run?.addItem(kind)) {
-        hud.message('BOLSA CHEIA · USE UM ITEM');
-        return false;
-      }
-      itemSlot = run.items.length - 1;
-      showItems();
-      return true;
-    },
-  });
-
-  function placePlayer(point) {
+  function placePlayer(point, facing = player.freestyle ? 0 : Math.PI) {
     player.pos.fromArray(point);
     player.previous.copy(player.pos);
     player.vel.set(0, 0, 0);
-    player.yaw = player.freestyle ? 0 : Math.PI;
+    player.yaw = facing;
     player.hp = player.mhp;
     player.lock = null;
     player.st = 'free';
@@ -133,117 +110,24 @@ export async function createArena({ chapter, controls, audio, hud, renderer, cit
     player.lax = player.laz = player.brake = 0;
     player.rail = null;
     player.grip = null;
+    player.mantleEdge = null;
     player.wallContact = 0;
     player.gesture = null;
     player.climbRate = 0;
     playerController.clear();
     playerController.resetTricks();
-    cameraController.snap(player.freestyle ? Math.PI : 0);
+    cameraController.snap(facing === 0 ? Math.PI : facing - Math.PI);
     feedback.freeze = feedback.glitch = 0;
   }
 
-  const prologue = opening?.createPrologue({ scene, camera, player, placePlayer, controls, physics,
-    enemies: enemyController, hud, audio, settings, onScene: onPrologueScene, onComplete: onPrologueComplete });
-
   const mission = createMission({
-    chapter,
-    cast,
-    controls,
-    scene,
-    camera,
-    hud,
-    audio,
-    player,
-    style,
-    enemies: enemyController,
-    placePlayer,
-    arenaRun: () => run,
-    onResult(result) {
-      playing = false;
-      presentation = 'hold';
-      audio.intensity(0);
-      onResult(result);
-    },
+    layout, cast, controls, scene, camera, hud, audio, player, style, enemies: enemyController, placePlayer,
   });
 
-  function startWave() {
-    enemyController.setRoster(run.roster, run.wave, run.waveRules);
-    audio.play(run.wave === run.totalWaves ? 'alarm' : 'checkpoint');
-  }
+  const prologue = opening?.createPrologue({ layout, fx, guideTo: mission.guideTo, scene, camera, player, placePlayer, controls, physics,
+    enemies: enemyController, hud, audio, settings, onScene: onPrologueScene, onComplete: onPrologueComplete });
 
-  function showItems() {
-    onItems(run?.items ?? [], itemSlot);
-  }
-
-  function cycleItem() {
-    if (!run || run.status !== 'combat' || run.items.length < 2) return;
-    itemSlot = (itemSlot + 1) % run.items.length;
-    audio.play('nav');
-    showItems();
-  }
-
-  function useItem() {
-    if (!run || run.status !== 'combat') return;
-    const item = run.items[itemSlot];
-    if (!item) {
-      hud.message('SEM ITENS');
-      return;
-    }
-    if (item === 'kit') {
-      if (player.hp >= player.mhp) {
-        hud.message('VIDA CHEIA');
-        return;
-      }
-      player.hp = Math.min(player.mhp, player.hp + 35);
-      audio.play('checkpoint');
-      hud.message('KIT DE CAMPO · VIDA RESTAURADA');
-    } else if (item === 'spring') {
-      if (!playerController.fieldSpring()) {
-        hud.message(player.usedSpringInAir ? 'POUSE PARA USAR OUTRA MOLA' : 'MOLA INDISPONÍVEL NESTE MOVIMENTO');
-        return;
-      }
-      hud.message('MOLA DE SALTO');
-    } else if (item === 'boost') {
-      if (!playerController.fieldTurbo()) {
-        hud.message(player.fieldBoost > 0 ? 'TURBINA JÁ ATIVA' : 'USE A TURBINA NO CHÃO');
-        return;
-      }
-      hud.message('TURBINA DE RUA');
-    } else if (item === 'shield') {
-      if (player.fieldShield > 0) {
-        hud.message('PLACA JÁ ATIVA');
-        return;
-      }
-      player.fieldShield = 10;
-      fx.burst(player.pos.x, player.pos.y + 0.8, player.pos.z, 9, fx.SM2);
-      audio.play('checkpoint');
-      hud.message('PLACA PRONTA · ABSORVE UM ATAQUE');
-    } else if (item === 'pulse') {
-      const nearby = enemies.filter((enemy) => enemy.hp > 0 &&
-        Math.abs(enemy.pos.y - player.pos.y) < 2 && enemy.pos.distanceToSquared(player.pos) <= 25 &&
-        physics.unobstructed(player.pos, enemy.pos, 0.95));
-      if (!nearby.length) {
-        hud.message('SEM ALVOS PARA A BOBINA');
-        return;
-      }
-      for (const enemy of nearby) {
-        if (enemy.boss) enemy.vulnerable = Math.max(1.25, enemy.vulnerable);
-        else {
-          enemy.stun = Math.max(0.8, enemy.stun);
-          enemy.pattern = null;
-          enemy.cooldown = Math.max(0.35, enemy.cooldown);
-        }
-        fx.burst(enemy.pos.x, enemy.pos.y + 0.8, enemy.pos.z, 5, fx.SM2);
-      }
-      fx.burst(player.pos.x, player.pos.y + 0.5, player.pos.z, 18, fx.SM2);
-      audio.play('shock');
-      feedback.glitch = Math.max(0.14, feedback.glitch);
-      hud.message('BOBINA DE CHOQUE');
-    }
-    run.useItem(itemSlot);
-    itemSlot = Math.max(0, Math.min(itemSlot, run.items.length - 1));
-    showItems();
-  }
+  const jobs = createDeliveries({scene,player,controls,physics,hud,audio,fx,plan:layout.cityPlan,wallet:attractions,mission});
 
   function rememberPositions() {
     player.previous.copy(player.pos);
@@ -259,30 +143,17 @@ export async function createArena({ chapter, controls, audio, hud, renderer, cit
     }
     if (defeated) {
       defeated = false;
-      if (run) {
-        mission.finishArena(false);
-        return;
-      }
       mission.defeat();
       audio.play('respawn');
       hud.message('PONTO DE RETORNO');
     }
-    if (run && enemyController.liveCount === 0 && run.clearWave()) {
-      if (run.status === 'complete') mission.finishArena(true);
-      else {
-        playing = false;
-        mission.pauseClock();
-        playerController.clear();
-        audio.intensity(0);
-        audio.play('rank', 2);
-        onReward({ wave: run.wave, totalWaves: run.totalWaves, choices: run.choices });
-      }
-      return;
+    if (!prologue?.active) {
+      mission.step();
+      jobs?.step(dt);
+      if (hud.dialogActive) return;
     }
-    if (!prologue?.active) mission.step();
     style.step(dt);
     if (!playing) return;
-    if (run?.status === 'combat') fieldSupplies.step(dt, run.at);
     rememberPositions();
     if (!prologue?.active) city?.stepTraffic(dt, player.pos);
     if (feedback.freeze > 0) {
@@ -300,24 +171,27 @@ export async function createArena({ chapter, controls, audio, hud, renderer, cit
     const blend = playing ? alpha : 1;
     const active = playing && !hud.dialogActive;
     if (!prologue?.cinematic) {
-      playerController.draw(dt, blend, active, phoneOpen || storyCall);
-      cameraController.update(dt, active ? 'play' : playing ? 'hold' : presentation);
+      playerController.draw(dt, blend, active, phoneOpen);
+      cameraController.update(dt, active ? 'play' : playing ? 'hold' : presentation, blend);
       enemyController.draw(dt, blend);
     }
-    if (prologue?.active) prologue.draw(playing ? dt : 0);
+    if (prologue?.active) prologue.draw(playing ? dt : 0,now);
     if (city && (active || presentation === 'tour')) {
       const observer = playing ? player.pos : camera.position;
       city.update(dt, observer, active && !prologue?.active);
     }
-    const exploring = active && !prologue?.active && !run;
+    const exploring = active && !prologue?.active;
     if (attractions && (exploring || presentation === 'tour')) attractions.update(dt, now / 1000, exploring);
-    if (!prologue?.active) mission.draw(now, playing || run?.status === 'reward', dt);
+    if (!prologue?.active) mission.draw(now, playing, dt);
     parkour.draw(now, playing && !prologue?.active);
-    fieldSupplies.draw(now, playing && !prologue?.active);
-    if (exploring) {
+    jobs?.draw(now,exploring);
+    if (exploring || (active && prologue?.running)) {
+      if (prologue?.running) hud.interact(null);
       const climb = playerController.nearbyClimb();
-      const shop = attractions?.closest();
+      const shop = exploring && attractions?.closest();
+      const job = exploring && jobs?.nearby();
       if (climb) hud.interact(climb.label, controls.code('interact'), 'Subir');
+      else if (job) hud.interact(job.name,controls.code('interact'),'Entregar',job.seconds+' s • 3 destinos');
       else if (shop) hud.interact(shop.name, controls.code('interact'), 'Comprar em', shop.style);
     }
     fx.update(dt);
@@ -343,9 +217,8 @@ export async function createArena({ chapter, controls, audio, hud, renderer, cit
   function visitShop(shop) {
     const offer = attractions.offer(shop);
     const key = controls.code('interact').replace(/^Key/, '');
-    mission.pauseClock();
     hud.dialog([{ speaker: offer.speaker, role: offer.role, text: offer.text,
-      offer: { label: offer.label + ' · ' + key + ' / X', select: offer.select } }], () => mission.startClock());
+      offer: { label: offer.label + ' · ' + key + ' / X', select: offer.select } }]);
     audio.play('nav');
   }
 
@@ -363,101 +236,63 @@ export async function createArena({ chapter, controls, audio, hud, renderer, cit
   const stop = startFrameLoop(step, draw);
 
   return {
-    chapter: chapter.id,
-    isCity,
     advanceEscape: () => prologue?.advancePrompt(),
-    prologueCall(lines) {
-      storyCall = true;
-      audio.play('nav');
-      mission.pauseClock();
-      hud.dialog(lines, () => { storyCall = false; mission.startClock(); });
-    },
     get period() { return period; },
     get cinematic() { return Boolean(prologue?.cinematic); },
     present(mode) {
       if (prologue?.active) prologue.stop();
+      jobs?.reset();
       hud.wallet(null);
       phoneOpen = false;
       presentation = mode;
     },
-    records: mission.records,
     save: () => !prologue?.active && mission.save(),
-    get hasCheckpoint() {
-      return mission.hasCheckpoint;
-    },
-    get activeCards() {
-      return run?.activeCards ?? [];
-    },
-    play(mode, seed, savedArena) {
+    play(mode) {
       phoneOpen = false;
       presentation = 'hold';
       if (mode && prologue?.active) prologue.stop();
       if (mode) {
+        jobs?.reset();
         defeated = false;
-        run = mode === 'arena' ? createArenaRun(chapter, seed, savedArena) : null;
-        player.arenaMode = Boolean(run);
-        player.freestyle = ['city','continue-city'].includes(mode);
-        player.arenaUpgrades = run?.upgrades;
-        player.mhp = 100 + (run?.upgrades.maxHealth ?? 0);
+        player.freestyle = mode !== 'prologue';
+        player.mhp = 100;
         player.fieldBoost = player.fieldShield = 0;
-        itemSlot = 0;
-        fieldSupplies.reset(run?.seed ?? null);
         if (mode === 'prologue') {
           style.reset();
           player.extraDash = 0;
           player.perks = { reflect: false, aerialRecovery: false };
           prologue.start();
         } else {
-          mission.reset(mode, savedArena);
-          if (run) startWave();
+          mission.reset(mode);
         }
-        audio.mode(mode === 'arena' ? 'arena' : chapter.id, chapter.id);
+        audio.mode('sinal', 'sinal');
       }
       audio.focusMusic(true);
-      if (attractions && !run && !prologue?.active) attractions.showWallet(true);
+      if (attractions && !prologue?.active) attractions.showWallet(true);
       else hud.wallet(null);
-      showItems();
-      if (!prologue?.active) mission.startClock();
       playing = true;
-    },
-    chooseReward(id) {
-      const card = run?.choose(id);
-      if (!card) return false;
-      const hp = player.hp;
-      player.mhp = 100 + run.upgrades.maxHealth;
-      player.extraDash = run.upgrades.dash;
-      player.perks.reflect = run.upgrades.reflect;
-      placePlayer(run.at);
-      player.hp = Math.min(player.mhp, hp + 6 + (card.heal ?? 0));
-      startWave();
-      showItems();
-      hud.message(run.modifier ? `${run.modifier.label.toUpperCase()} · ${run.modifier.description}` : card.name.toUpperCase());
-      mission.startClock();
-      playing = true;
-      return true;
     },
     pause() {
       playing = false;
       phoneOpen = true;
       presentation = 'hold';
-      mission.pauseClock();
       playerController.clear();
       audio.focusMusic(false);
     },
     press(action) {
       if (prologue?.escape) { prologue.press(action); return; }
+      if (prologue?.running && action === 'interact') { playerController.interactClimb(); return; }
       if (prologue?.cinematic || (prologue?.active && action === 'interact')) return;
       if (action === 'interact') {
-        const handled = fieldSupplies.interact() || playerController.interactClimb() || parkour.interact();
-        const shop = !handled && !run && attractions?.closest();
+        const handled = playerController.interactClimb() || jobs?.start() || parkour.interact();
+        const shop = !handled && attractions?.closest();
         if (shop) visitShop(shop);
         else if (!handled) mission.interact();
         if (hud.dialogActive) {
           controls.clear();
           playerController.clear();
         }
-      } else if (action === 'item') useItem();
-      else if (action === 'cycle-item') cycleItem();
+      } else if (action === 'item') jobs.launch();
       else playerController.press(action);
     },
     dispose() {

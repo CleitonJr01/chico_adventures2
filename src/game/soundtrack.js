@@ -1,35 +1,17 @@
 import foundryAmbience from '../assets/sound/ambi-fundicao.ogg?url';
-import metroAmbience from '../assets/sound/ambi-metro.ogg?url';
-import marketAmbience from '../assets/sound/ambi-feira.ogg?url';
-import plazaAmbience from '../assets/sound/ambi-praca.ogg?url';
-
-const scoreFiles = import.meta.glob('../assets/sound/score/*.ogg', {
+const scoreFiles = import.meta.glob('../assets/sound/score/{sinal,sinal-energia,menu,chefes,sirene,queda,segredo,vitoria}.ogg', {
   eager: true,
   query: '?url',
   import: 'default',
 });
 const scoreUrl = (name) => scoreFiles[`../assets/sound/score/${name}.ogg`];
-const soundscapes = {
-  sinal: foundryAmbience,
-  metro: metroAmbience,
-  feira: marketAmbience,
-  praca: plazaAmbience,
-};
+const soundscapes = { sinal: foundryAmbience };
 const clips = { win: 'vitoria', loss: 'queda', secret: 'segredo' };
-const arenaTracks = {
-  sinal: ['sinal', 'rua'],
-  metro: ['metro', 'subestacao'],
-  feira: ['feira', 'rua'],
-  praca: ['praca', 'subestacao'],
-};
 const streetBosses = ['chefes', 'sirene'];
-const undergroundBosses = ['sirene', 'chefes'];
-const bossTracks = (stage) => stage === 'metro' || stage === 'praca' ? undergroundBosses : streetBosses;
 const cacheSize = 8;
 
 export function createSoundtrack(context, output, ambienceOutput, cueOutput = output) {
   let current = 'menu';
-  let arenaMap = 'sinal';
   let action = 0;
   let style = 0;
   let motion = 0;
@@ -90,7 +72,7 @@ export function createSoundtrack(context, output, ambienceOutput, cueOutput = ou
   }
 
   function mixAmbience() {
-    const room = current === 'arena' ? arenaMap : current;
+    const room = current;
     const gain = !focused || action === 2 ? 0.36 : action === 1 ? 0.56 : 0.78;
     for (const [name, channel] of roomGains) {
       setLevel(channel, name === room ? gain : 0, context.currentTime, 0.55);
@@ -104,11 +86,10 @@ export function createSoundtrack(context, output, ambienceOutput, cueOutput = ou
   }
 
   function playlist() {
-    const stage = current === 'arena' ? arenaMap : current;
+    const stage = current;
     if (action === 2) {
-      return { group: `boss:${stage}`, tracks: bossTracks(stage) };
+      return { group: `boss:${stage}`, tracks: streetBosses };
     }
-    if (current === 'arena') return { group: `arena:${stage}`, tracks: arenaTracks[stage] };
     return { group: stage, tracks: [stage] };
   }
 
@@ -200,16 +181,15 @@ export function createSoundtrack(context, output, ambienceOutput, cueOutput = ou
 
   function preloadBoss() {
     if (!started || current === 'menu') return;
-    const stage = current === 'arena' ? arenaMap : current;
+    const stage = current;
     const slot = rotation.get(`boss:${stage}`) ?? 0;
-    prepare(bossTracks(stage)[slot]).catch(() => {});
+    prepare(streetBosses[slot]).catch(() => {});
   }
 
   return {
     start,
-    mode(value, map) {
+    mode(value) {
       current = value;
-      if (value === 'arena') arenaMap = Object.hasOwn(arenaTracks, map) ? map : 'sinal';
       action = style = motion = 0;
       focused = true;
       update();

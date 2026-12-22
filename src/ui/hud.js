@@ -2,6 +2,8 @@ import { formatTime } from '../game/progress';
 import { movement } from '../game/movement';
 import { offenseTiming } from '../game/offense';
 import { q1 } from './dom';
+import chicoIcon from '../assets/prologo/chico-icon.jpeg';
+import leviIcon from '../assets/prologo/levi-icon.jpeg';
 import { portraitCutout } from './portrait-cutout';
 
 export function createHud(settings) {
@@ -28,7 +30,6 @@ export function createHud(settings) {
   const objective = q1('#objective');
   const missionName = q1('#mission-name');
   const threats = q1('#threats');
-  const modifier = q1('#arena-modifier');
   const fieldEffect = q1('#field-effect');
   const boss = q1('#boss');
   const bossPhase = q1('#boss-phase');
@@ -51,8 +52,6 @@ export function createHud(settings) {
   const period = q1('#city-period');
   let conversation, turn, onDialogClose, onDialogLine;
   const waypoint = q1('#waypoint');
-  const supplyMarker = q1('#supply-marker');
-  const supplyNotice = q1('#supply-notice');
   let messageTimeout, flashTimeout, lastCharges, lastMaxCharges, lastRecharge, dashCooling;
   let lastOffense;
 
@@ -81,9 +80,10 @@ export function createHud(settings) {
     face.dataset.speaker = speaker;
     face.dataset.expression = expression ?? 'neutro';
     const version = ++portraitTurn;
-    const cutout = portraitCutout(speaker, expression, portrait);
+    const icon = speaker === 'ChicoNerd' ? chicoIcon : speaker === 'Levi Feras' ? leviIcon : null;
+    const cutout = icon ? null : portraitCutout(speaker, expression, portrait);
     portraitCanvas.hidden = true;
-    face.style.backgroundImage = cutout ? 'none' : portrait ? `url("${portrait}")` : '';
+    face.style.backgroundImage = icon ? `url("${icon}")` : cutout ? 'none' : portrait ? `url("${portrait}")` : '';
     cutout?.then((canvas) => {
       if (portraitTurn !== version) return;
       portraitCanvas.width = canvas.width;
@@ -209,20 +209,6 @@ export function createHud(settings) {
       const height = Math.abs(elevation) >= 3 ? ` · ${elevation > 0 ? '↑' : '↓'} ${Math.round(Math.abs(elevation))} m` : '';
       write(waypoint.lastElementChild, `${Math.ceil(distance)} m${height}`);
     },
-    supplyNotice(items) {
-      supplyNotice.hidden = items.length === 0;
-      write(supplyNotice.lastElementChild, items.join('\n'));
-    },
-    supplyMarker(x, y, name, distance, elevation, direction) {
-      supplyMarker.hidden = x === null;
-      if (x === null) return;
-      supplyMarker.toggleAttribute('data-offscreen', direction !== null);
-      if (direction !== null) supplyMarker.style.setProperty('--supply-direction', `${direction}rad`);
-      supplyMarker.style.left = `${50 + 50 * x}%`;
-      supplyMarker.style.top = `${54 - 50 * y}%`;
-      const height = Math.abs(elevation) >= 2.5 ? (elevation > 0 ? ' ↑' : ' ↓') : '';
-      write(supplyMarker.lastElementChild, `${name} · ${Math.ceil(distance)} m${height}`);
-    },
     objective(data) {
       if (!data) return;
       write(missionName, data.chapter.toUpperCase());
@@ -235,7 +221,6 @@ export function createHud(settings) {
       if (!routeProgress.hidden) write(routeProgress, data.progress);
       threats.hidden = data.count === null;
       if (data.count !== null) write(threats, `${data.count} ${data.count === 1 ? 'ameaça' : 'ameaças'}`);
-      modifier.hidden = !data.modifier;
       if (data.modifier) write(modifier, `${data.modifier.label} · ${data.modifier.description}`);
       boss.hidden = !data.boss || data.boss.hp <= 0;
       if (!boss.hidden) {

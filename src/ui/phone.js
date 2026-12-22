@@ -11,8 +11,6 @@ export function createPhone({ menu, audio, dispatch, save, motion }) {
   const body = root.querySelector('.phone-body');
   const feedback = q1('#phone-feedback');
   const panels = [...root.querySelectorAll('[data-phone-panel]')];
-  const mapButton = root.querySelector('[data-phone="maps"]');
-  const cardInfo = q1('#phone-cards');
   let open = false;
   let current = 'home';
   let pending;
@@ -61,7 +59,6 @@ export function createPhone({ menu, audio, dispatch, save, motion }) {
       case 'restart': confirm(action); break;
       case 'cancel': back(); break;
       case 'confirm': dispatch(pending === 'leave' ? 'menu' : 'restart'); break;
-      case 'maps': dispatch('arena-map'); break;
     }
   });
   backButton.addEventListener('click', back);
@@ -88,7 +85,7 @@ export function createPhone({ menu, audio, dispatch, save, motion }) {
 
   return {
     get active() { return open; },
-    show({ arena, cards, period }) {
+    show({ period }) {
       clearTimeout(exitTimer);
       open = true;
       root.hidden = root.inert = false;
@@ -96,11 +93,6 @@ export function createPhone({ menu, audio, dispatch, save, motion }) {
       root.getBoundingClientRect();
       root.dataset.raised = '';
       q1('#phone-period').textContent = period;
-      mapButton.hidden = !arena;
-      cardInfo.hidden = !cards.length;
-      cardInfo.open = false;
-      cardInfo.querySelector('p').textContent = cards.map(({name, count}) =>
-        count > 1 ? `${name} ×${count}` : name).join(' · ');
       changePanel('home');
     },
     hide() {
@@ -115,7 +107,7 @@ export function createPhone({ menu, audio, dispatch, save, motion }) {
     stopRadio: radio.stop,
     pad(action) {
       if (current === 'options') {
-        menu.pad(action === 'left' ? 'previous-chapter' : action === 'right' ? 'next-chapter' : action);
+        menu.pad(action);
       } else if (action === 'back') back();
       else if (action === 'confirm') document.activeElement?.click();
       else moveFocus(action === 'right' || action === 'down' ? 1 : -1);

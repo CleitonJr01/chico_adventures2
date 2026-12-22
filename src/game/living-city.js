@@ -87,7 +87,29 @@ function cityFleet(tracks) {
   });
 }
 
+function cityBirds(scene) {
+  const geometry=new THREE.BufferGeometry();
+  const wings=new THREE.BufferAttribute(new Float32Array(18*12),3);
+  geometry.setAttribute('position',wings);
+  const flock=new THREE.LineSegments(geometry,new THREE.LineBasicMaterial({color:0x29243b}));
+  flock.frustumCulled=false;
+  scene.add(flock);
+  return time=>{
+    for(let i=0;i<18;i++) {
+      const angle=time*.074+Math.floor(i/6)*2.1;
+      const x=Math.sin(angle)*63+i%6*1.7, z=Math.cos(angle)*54+i%4*2.1;
+      const y=26+Math.sin(angle*3+i)*2, flap=.28*Math.sin(time*8+i);
+      wings.setXYZ(i*4,x-.53,y+flap,z-.26);
+      wings.setXYZ(i*4+1,x,y,z);
+      wings.setXYZ(i*4+2,x,y,z);
+      wings.setXYZ(i*4+3,x+.53,y+flap,z+.26);
+    }
+    wings.needsUpdate=true;
+  };
+}
+
 export function createLivingCity({ scene, cast, player, settings, physics, audio, fx, onVehicleHit, districts = [], avenues = [], cityPlan }) {
+  const birds=cityBirds(scene);
   const random = seededRandom(14127);
   const { box, create: createVehicle } = createVehicleWorkshop();
   const createFace = createCivilianFaces();
@@ -473,6 +495,7 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
         time += dt;
         traffic(dt, clamp(settings.population ?? 1, 0, 1), observer, false);
       }
+      birds(time);
       updates++;
       const density = clamp(settings.population ?? 1, 0, 1);
       pedestriansStep(dt, density, observer);

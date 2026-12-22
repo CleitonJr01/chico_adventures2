@@ -188,6 +188,7 @@ export function createCityAttractions({ scene, cast, player, audio, hud, cityPla
 
   return {
     closest,
+    pay(amount) { balance += amount; store(); },
     showWallet(active) { hud.wallet(active ? balance : null,collected.size,collectibles.length); },
     update(dt, time, collecting) {
       for (const [i, lobster] of lobsters.entries()) {
