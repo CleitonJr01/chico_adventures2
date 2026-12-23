@@ -169,6 +169,7 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
   function makeSignal(x, z, yaw, phase, streetSignal) {
     const group = new THREE.Group();
     group.name = 'crosswalk-signal';
+    scene.userData.obstacles?.push([x,0,z,.18,2.72,.18]);
     group.position.set(x, mobility ? .12 : 0, z);
     group.rotation.y = yaw;
     if (streetSignal) group.userData.streetSignal = streetSignal;
@@ -285,6 +286,7 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
     }
     for (const [index, entry] of vehicles.entries()) {
       const { track, group, hitbox, heading, travel, spec } = entry;
+      if(entry.claimed){entry.enabled=false;continue;}
       entry.enabled = mobility ? densityRank(index) < density : entry.index < Math.round(density * entry.district.count);
       if (!entry.enabled) {
         group.visible = false;
@@ -338,6 +340,14 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
         if (ahead > 0.48 && ahead < 8.5 && Math.hypot(dx, dz) < 8.8)
           speed = Math.min(speed, Math.max(0, (ahead - spec.size[2] / 2 - 0.6) * 1.35));
       }
+      for(const parked of vehicles){
+        if(!parked.claimed||parked.wreck||!parked.group.visible)continue;
+        toward.subVectors(parked.group.position,group.position);
+        const gap=slope.dot(toward);
+        if(gap>0&&gap<13&&Math.abs(slope.z*toward.x-slope.x*toward.z)<2.1){
+          speed=Math.min(speed,Math.max(0,(gap-(parked.spec.size[2]+spec.size[2])/2-.69)*1.7));
+        }
+      }
       for (const { at, junction, axis } of track.signals ?? []) {
         const occupied = occupiedSignals.get(junction) ?? 0;
         if (!walkingSignals.has(junction) && citySignalPhase(time, junction, axis) === 'green' &&
@@ -351,11 +361,12 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
       }
       if (playing && player.pos.y < 1.08) {
         toward.subVectors(player.pos, group.position);
-        const ahead = slope.dot(toward) - spec.size[2] / 2;
+        const carLength=player.carSize?.[2]??0;
+        const ahead = slope.dot(toward) - (spec.size[2] + carLength) / 2;
         const lateral = Math.abs(slope.z * toward.x - slope.x * toward.z);
-        if (ahead > -.32 && lateral < spec.size[0] / 2 + .59) {
+        if (ahead > -.32 && lateral < spec.size[0] / 2 + (player.driving?1.18:.59)) {
           speed = Math.min(speed, Math.max(0, (ahead - .72) * 1.9));
-          if (ahead < .36 && entry.speed > 2.25 && player.inv <= 0) {
+          if (!player.driving && ahead < .36 && entry.speed > 2.25 && player.inv <= 0) {
             onVehicleHit({ pos: group.position, damage: Math.ceil(5 + entry.speed * 1.35) });
             entry.speed *= .43;
             audio.play('lunge');
@@ -425,6 +436,7 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
     for (const [i, body] of walkers.entries()) {
       const { rig } = body;
       const p = rig.g.position;
+      if(body.tumble)continue;
       const distance = p.distanceToSquared(observer);
       const allowed = mobility ? densityRank(i) < density : body.ordinal < Math.round(density * body.total);
       const nearby=p.distanceToSquared(player.pos);
@@ -538,8 +550,10 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
   }
 
   return {
+    vehicles,walkers,
     routine(seconds,fans,job,threat){
       dayTime=seconds%360;fame=fans;outfit=job;danger=threat;
+      scene.userData.wetness=clamp(Math.min((dayTime-126)/5,(172-dayTime)/24),0,1);
       rain.visible=dayTime>126&&dayTime<148&&player.pos.y<58;
     },
     neighbor:()=>neighbor,

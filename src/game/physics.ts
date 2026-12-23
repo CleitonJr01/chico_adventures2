@@ -95,6 +95,35 @@ export function createPhysics(layout: ArenaLayout) {
   }
   world.step();
 
+  const scenery = new Set<number>();
+  const trees = new Map<number, [number,number]>();
+  let shakeTree: ((x:number,z:number)=>void) | undefined;
+  function hitProp(handle:number) {
+    const tree=trees.get(handle);
+    if(tree) shakeTree?.(...tree);
+  }
+  function streetProps(props: number[][], onTreeHit?: (x:number,z:number)=>void) {
+    shakeTree=onTreeHit;
+    for (const [x,y,z,w,h,d,kind] of props) {
+      const shape=kind===2 ? RAPIER.ColliderDesc.ball(w)
+        : RAPIER.ColliderDesc.cuboid(w/2,h/2,d/2);
+      const collider=world.createCollider(shape.setTranslation(x,y+h/2,z).setCollisionGroups(terrainGroups));
+      scenery.add(collider.handle);
+      if(kind)trees.set(collider.handle,[x,z]);
+    }
+    world.step();
+  }
+
+  // Probe the whole chassis, leaving clearance for the curb and the wheels.
+  function chassis(width: number, height: number, length: number) {
+    const hull = new RAPIER.Cuboid(width/2, (height-.23)/2, length/2);
+    return (at: Vector3, yaw: number) => {
+      origin.copy(at).y += (height+.23)/2;
+      const rotation={x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)};
+      return world.intersectionWithShape(origin, rotation, hull, solidOnly, characterGroups)?.handle;
+    };
+  }
+
   function register(body: ActorBody, height: number) {
     const halfHeight = height / 2;
     const collider = world.createCollider(
@@ -111,6 +140,7 @@ export function createPhysics(layout: ArenaLayout) {
       .setCollisionGroups(terrainGroups).setEnabled(false));
     let active = false;
     return {
+      handle: collider.handle,
       set(position: Vector3, yaw = 0, enabled = true) {
         if (active !== enabled) {
           active = enabled;
@@ -153,7 +183,18 @@ export function createPhysics(layout: ArenaLayout) {
       if (body.grounded && outward.y > .58 && outward.y < .999)
         body.groundNormal?.set(outward.x, outward.y, outward.z);
       if (outward.y < -0.6 && body.vel.y > 0) body.vel.y = 0;
-      if (Math.abs(outward.y) > 0.48 || !contact.collider) continue;
+      if (!contact.collider) continue;
+      if (scenery.has(contact.collider.handle)) {
+        // Rapier clips displacement, but does not update our gameplay velocity.
+        normal.set(outward.x,0,outward.z);
+        const speed=body.vel.dot(normal);
+        if (speed < -4 || (outward.y>.55 && body.vel.y < -6)) hitProp(contact.collider.handle);
+        if (speed < 0 && Math.abs(outward.y)<.65) {
+          body.vel.addScaledVector(normal,-speed/normal.lengthSq());
+        }
+        continue;
+      }
+      if (Math.abs(outward.y) > 0.48) continue;
       const platform = walls.get(contact.collider.handle);
       if (!platform) continue;
       normal.set(outward.x, 0, outward.z).normalize();
@@ -219,6 +260,13 @@ export function createPhysics(layout: ArenaLayout) {
     return contact ? (surfaces.get(contact.collider.handle) ?? 'concreto') : 'concreto';
   }
 
+  function floorAt(position:Vector3){
+    origin.copy(position).y+=.48;
+    delta.set(0,-1,0);
+    const hit=world.castRay(ray,1,true,solidOnly,characterGroups);
+    return hit ? origin.y-hit.timeOfImpact : position.y;
+  }
+
   function freeToStand(position: Vector3) {
     origin.copy(position).y += .88;
     return !world.intersectionWithShape(origin, UPRIGHT, standingProbe, solidOnly, characterGroups);
@@ -246,13 +294,13 @@ export function createPhysics(layout: ArenaLayout) {
   }
 
   return {
-    register,
+    register, streetProps, chassis, hitProp,
     solidBox,
     move,
     cameraFraction,
     jumpPadAt,
     groundSurface,
-    freeToStand,
+    freeToStand, floorAt,
     traversalClear,
     wallAt,
     unobstructed: (from: Vector3, to: Vector3, height = 0) => !cast(from, to, height),

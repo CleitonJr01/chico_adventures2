@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { escapeCourse, makeScaffolds } from './escape-course';
 import { smoothstep } from '../engine/math';
 import { animRig } from './rig';
 import { createVehicleWorkshop } from './vehicle-models';
@@ -17,12 +17,9 @@ const vow = [
   {speaker:'ChicoNerd',role:'YouTube • Gravando',text:'Fala, galera! Voltamos às avaliações de filmes pornôs. Hoje o cenário é externo… e, se alguém quiser namorar, o link tá na descrição.'},
 ];
 
-export function createRooftopEscape({scene,set,layout,camera,player,placePlayer,enemies,hud,controls,audio,settings,fx,onScene,onComplete,guideTo}) {
+export function createRooftopEscape({scene,set,physics,layout,camera,player,placePlayer,enemies,hud,controls,audio,settings,fx,onScene,onComplete,guideTo}) {
   const hero=player.m, nami=set.nami;
   const workshop=createVehicleWorkshop();
-  const palm=workshop.box(nami,0xffc195,.19,.22,.09,0,0,0);
-  const arm=workshop.box(nami,0xffb582,.6,.095,.095,0,0,0);
-  palm.visible=arm.visible=false;
   const cars=gang.map(({x})=>{
     const car=workshop.create({model:'suv',size:[2,1.65,4.7],color:0x231c35});
     car.rotation.y=Math.PI/2;
@@ -31,26 +28,31 @@ export function createRooftopEscape({scene,set,layout,camera,player,placePlayer,
     scene.add(car);
     return car;
   });
-  const ladder=layout.climbs.find(c=>c.foot[0]>-24 && c.foot[0]<-20 && Math.abs(c.foot[2]-43)<1);
-  const roof=layout.cityPlan.buildings.find(b=>Math.abs(b.x+12)<1 && Math.abs(b.z-48)<1);
-  const {x,h:y,z}=roof;
-  const destination=[x,y,z];
-  const edge=x+roof.w/2;
-  const key=a=>controls.code(a).replace(/^Key/,'');
-  const focus=new Vector3();
+  const {ladder,cable,stops}=escapeCourse(layout);
+  const scaffolds=makeScaffolds(scene,physics,stops);
+  const {x,h:y,z,w}=stops.at(-1);
+  const edge=x+w/2;
+  const key=a=>controls.code(a).replace(/^(Key|Digit)/,'').replace(/(Left|Right)$/,'');
+  let remaining=0, rode=false, climbed=false;
+  const target=()=>stage===0 ? ladder.foot : stage===2 && !rode && player.st!=='grind' ? cable.end : stops[stage].at;
   let phase=null,time=0,stage=0,phone=false,impact=false;
   function enter(next) { phase=next; time=0; impact=false; }
   function resetRun() {
     onScene();
     player.freestyle=true;
-    placePlayer(chaseStart,Math.atan2(ladder.foot[0]-chaseStart[0],ladder.foot[2]-chaseStart[2]));
-    enemies.setRoster(gang,0,{speed:1,damage:.45,health:1});
-    stage=0;
+    scaffolds(true);
+    rode=climbed=false;
+    remaining=stage===0 ? 30 : stage===2 ? 24 : 16;
+    const from=stage ? stops[stage-1].at : chaseStart;
+    const to=target();
+    placePlayer(from,Math.atan2(to[0]-from[0],to[2]-from[2]));
+    enemies.setRoster(gang,0,{speed:1,damage:.6,health:1});
     enter('run');
     hud.prologue('fight');
   }
   function rooftop() {
     onScene();
+    scaffolds(false);
     enter('slap');
     enemies.setRoster([]);
     guideTo(null);
@@ -65,16 +67,25 @@ export function createRooftopEscape({scene,set,layout,camera,player,placePlayer,
     nami.rotation.set(0,-.32,0);
   }
   function runHud(now) {
-    const hanging=player.st==='hang';
-    const climbing=player.st==='climb';
-    const hint=hanging?`${key('jump')} / A • Puxe o corpo para a borda`:
-      climbing?`${key('fwd')} / analógico para cima • Suba até a laje`:
-      stage===0?`${key('interact')} / R3 junto à escada amarela • ${key('fwd')} para subir`:
-      `${key('jump')} duas vezes • ${key('dash')} no ar para atravessar o vão`;
-    hud.objective({chapter:'Fuga com Nami',title:stage?'Salte até a outra laje':'Escape dos capangas',hint,
-      count:null,seconds:null,progress:stage?'2/2':'1/2'});
-    const goal=stage?destination:ladder.foot;
-    guideTo(goal,now);
+    const jump=key('jump'),dash=key('dash');
+    const lessons=[
+      ['Fuja das cobaias de Levi 007',`${key('interact')} / R3 na escada amarela • ${key('fwd')} para subir`],
+      ['Salte para a laje ao lado',`${jump} / A • Pule de novo no ar para ganhar altura`],
+      rode || player.st==='grind' ? ['Desça pelo cabo','Solte a direção e deixe o cabo levar você até a laje']
+        : ['Grind no cabo',`Corra até o cabo e aperte ${key('slide')} / RT na borda`],
+      ['Mude de direção',`Salte para a outra laje • ${dash} / RB no ar dá impulso`],
+      ['Alcance o andaime',`Tome distância e use ${jump} duas vezes`],
+      ['Suba na plataforma estreita',`Pule duas vezes • Solte a direção para frear no ar`],
+      ['Salte na diagonal',`Ajuste a direção no ar antes de usar ${dash} / RB`],
+      ['Volte aos telhados','Mire na laje e freie antes de tocar o chão'],
+      ['Atravesse a passarela','Alinhe-se com a ponte estreita e corra até a laje'],
+      ['Despiste os capangas',`Salte na borda com ${jump} / A e alcance a última laje`],
+    ];
+    const [title,lesson]=lessons[stage];
+    const hint=player.st==='hang' ? `${jump} / A • Puxe o corpo para a borda`:
+      player.st==='climb' ? `${key('fwd')} / analógico para cima • Suba até a laje` : lesson;
+    hud.objective({chapter:'Fuga com Nami',title,hint,count:null,seconds:Math.ceil(remaining),progress:`${stage+1}/${stops.length}`});
+    guideTo(target(),now);
   }
   function portrait(dt) {
     hero.g.visible=true;
@@ -84,14 +95,13 @@ export function createRooftopEscape({scene,set,layout,camera,player,placePlayer,
     camera.lookAt(x,y+1.15,z);
     if(phase==='slap') {
       const swing=Math.sin(Math.PI*smoothstep(time/.48));
-      palm.visible=arm.visible=time<.48;
-      arm.position.set(-.26,1.3,.23);
-      arm.rotation.z=.9-swing*1.15;
-      palm.position.set(-.26-.31*Math.cos(arm.rotation.z),1.3-.31*Math.sin(arm.rotation.z),.25);
-      palm.rotation.z=arm.rotation.z;
       nami.position.x=x+.55-swing*.25;
       nami.rotation.z=swing*.29;
-      hero.head.rotation.z=-.52*swing;
+      const recoil=Math.sin(Math.PI*smoothstep((time-.18)/.44));
+      hero.head.rotation.z=-.55*recoil;
+      hero.head.rotation.y=-.49*recoil;
+      hero.g.position.x=x-.44-.19*recoil;
+      hero.g.rotation.z=.11*recoil;
       if(!impact && time>.22) {
         impact=true;
         fx.burst(x,y+1.4,z+.2,8,fx.SM2);
@@ -105,8 +115,10 @@ export function createRooftopEscape({scene,set,layout,camera,player,placePlayer,
     }
     if(phase!=='fall') return;
     const t=Math.min(1,time/1.65);
-    const height=y+6*t-(y+6-.12)*t*t;
-    nami.position.set(x+.55+(edge+1.7-x-.55)*(1-(1-t)**2),height,z);
+    // Clear the parapet with the whole cutout before dropping below the roof.
+    const height=y+7*t-(y+7-.12)*t*t;
+    const leap=1-(1-t)**4;
+    nami.position.set(x+.55+(edge+1.7-x-.55)*leap,height,z);
     nami.rotation.z=-.18*Math.sin(Math.PI*t);
     const motion=window.matchMedia('(prefers-reduced-motion: reduce)').matches?0:settings.motion;
     const follow=smoothstep(motion/.5);
@@ -123,6 +135,7 @@ export function createRooftopEscape({scene,set,layout,camera,player,placePlayer,
     get active(){return Boolean(phase);},
     get running(){return phase==='run';},
     start() {
+      stage=0;
       enter('convoy');
       onScene();
       phone=false;
@@ -134,32 +147,46 @@ export function createRooftopEscape({scene,set,layout,camera,player,placePlayer,
       audio.play('alarm');
     },
     stop() {
+      scaffolds(false);
       enter(null);
       for(const car of cars) car.visible=false;
-      palm.visible=arm.visible=false;
       nami.visible=true;
       set.restoreNami();
       hero.phone.visible=false;
       guideTo(null);
     },
-    step(defeated) {
+    step(defeated,dt) {
       if(phase==='convoy' && time>2.25) resetRun();
       if(phase==='run') {
         const p=player.pos;
-        if(defeated || p.distanceToSquared(focus.fromArray(chaseStart))>46**2) {
+        remaining-=dt;
+        const stop=stops[stage];
+        if(stage===0 && player.st==='climb' && player.grip?.foot===ladder.foot) climbed=true;
+        if(stage===2 && player.st==='grind' && player.rail?.progress<.38 && player.rail.sign===-1 &&
+            player.rail.track.from.distanceToSquared({x:cable.start[0],y:cable.start[1],z:cable.start[2]})<.01) rode=true;
+        const landed=player.grounded && Math.abs(p.y-stop.h)<.35 &&
+          Math.abs(p.x-stop.x)<=stop.w/2 && Math.abs(p.z-stop.z)<=stop.d/2;
+        const missedCable=stage===2 && landed && !rode;
+        const missedLadder=stage===0 && landed && !climbed;
+        if(defeated || remaining<=0 || missedLadder || missedCable || (stage>0 && p.y<3) ||
+            Math.hypot(p.x-stop.x,p.z-stop.z)>34) {
+          const reason=missedLadder?'USE A ESCADA':missedCable?'USE O CABO':remaining<=0?'TEMPO ESGOTADO':defeated?'PEGO PELAS COBAIAS':'QUEDA';
           resetRun();
-          hud.message('DE NOVO • PROCURE A ESCADA AMARELA');
+          hud.message(`${reason} • RETOME A FUGA`);
           return false;
         }
-        if(player.grounded && p.y>7.9) stage=1;
-        if(player.grounded && p.y<1) stage=0;
-        if(player.grounded && Math.abs(p.y-y)<.35 && Math.abs(p.x-x)<roof.w/2 && Math.abs(p.z-z)<roof.d/2) rooftop();
+        if(landed) {
+          audio.play('checkpoint');
+          stage++;
+          if(stage===stops.length) rooftop();
+          else remaining=stage===2 ? 24 : 16;
+        }
         return phase==='run';
       }
       if(phase==='slap' && time>.65) {
-        palm.visible=arm.visible=false;
         nami.position.set(x+.55,y,z);
-        nami.rotation.z=hero.head.rotation.z=0;
+        nami.rotation.z=hero.head.rotation.z=hero.head.rotation.y=hero.g.rotation.z=0;
+        hero.g.position.x=x-.44;
         enter('talk');
         hud.dialog(roofLines,()=>enter('fall'));
       } else if(phase==='fall' && time>2.55) {
@@ -182,8 +209,8 @@ export function createRooftopEscape({scene,set,layout,camera,player,placePlayer,
           camera.lookAt(-32,1,37);
         } else runHud(now);
         nami.visible=hero.g.visible;
-        hero.g.localToWorld(nami.position.set(0,.28,-.27));
-        nami.rotation.set(-.14,hero.g.rotation.y+Math.PI,.08*Math.sin(time*9));
+        hero.g.localToWorld(nami.position.set(.29,.39,-.36));
+        nami.rotation.set(-.14,hero.g.rotation.y,-.19+.055*Math.sin(time*9));
         nami.scale.setScalar(.78);
       } else portrait(dt);
       camera.updateProjectionMatrix();

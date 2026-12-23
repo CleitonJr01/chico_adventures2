@@ -8,6 +8,7 @@ export function createCityLighting(scene: THREE.Scene, horizon: number, art?: Ch
   const stars = { value: 0 };
   const skyTime = { value: 0 };
   const skySun = { value: new THREE.Vector3() };
+  scene.userData.citySky = {skyTop,skyHorizon,stars};
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(horizon, 32, 16),
     new THREE.ShaderMaterial({
@@ -67,11 +68,13 @@ export function createCityLighting(scene: THREE.Scene, horizon: number, art?: Ch
   const bounce = new THREE.HemisphereLight(0xdaf2ff, 0xc0917c, 2);
   const sun = new THREE.DirectionalLight(0xffe3b2, 2);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
-  sun.shadow.bias = -0.0003;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.radius = 2.1;
+  sun.shadow.bias = -0.00017;
   sun.shadow.normalBias = 0.035;
   Object.assign(sun.shadow.camera, { left: -31, right: 31, top: 31, bottom: -31, near: 1, far: 104 });
   scene.add(bounce, sun, sun.target);
+  sun.name = 'ItabunaSun';
 
   const fog = new THREE.FogExp2(0x566c78, 0.006);
   scene.fog = fog;
@@ -100,7 +103,7 @@ export function createCityLighting(scene: THREE.Scene, horizon: number, art?: Ch
   const gold = new THREE.Color(0xffeb8f);
 
   function followLight(position: THREE.Vector3, seconds: number) {
-    sun.target.position.set(Math.round(position.x / 3) * 3, 0, Math.round(position.z / 3) * 3);
+    sun.target.position.set(position.x, Math.max(0,position.y), position.z);
     if (seconds - lastUpdate >= .12 || seconds < lastUpdate) {
       lastUpdate = seconds;
       skyTime.value = seconds;
@@ -115,9 +118,9 @@ export function createCityLighting(scene: THREE.Scene, horizon: number, art?: Ch
       mix(bounce.color, 4);
       fog.density = 0.0039 + .0024 * light.night;
       stars.value = light.night * .88;
-      bounce.intensity = .88 + 1.30 * light.sunlight;
-      sun.intensity = 2.27 * light.sunlight;
-      sun.shadow.intensity = .75 - .27 * light.night;
+      bounce.intensity = .85 + 1.05 * light.sunlight;
+      sun.intensity = 2.64 * light.sunlight;
+      sun.shadow.intensity = .86 - .28 * light.night;
       const horizontal = Math.cos(light.altitude);
       offset.set(Math.sin(light.azimuth) * horizontal, Math.sin(light.altitude),
         -Math.cos(light.azimuth) * horizontal);

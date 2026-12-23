@@ -3,7 +3,6 @@ import './ui/settings.css';
 import './ui/origens.css';
 import './ui/urban-menu.css';
 import { RetroRenderer } from './engine/retro-renderer';
-import { retroDefaults } from './engine/retro-config';
 import { readCityCheckpoint, readPrologueCompleted, savePrologueCompleted } from './game/progress';
 import { createAudio } from './game/audio';
 import { createControls } from './game/controls';
@@ -38,7 +37,7 @@ let arena,
   currentMode,
   inputUpListener,
   createArena;
-let lastCRT = settings.values.crt || retroDefaults.crt;
+let lastCRT = settings.values.crt || 1;
 let prologueCompleted = readPrologueCompleted();
 
 function stageFade() {
@@ -49,6 +48,7 @@ function stageFade() {
 }
 
 function applySettings() {
+  audio.setChicoNerd(settings.values.chicoNerd);
   if (!renderer) return;
   Object.assign(renderer.options, settings.values);
   const scan = document.getElementById('scan');
@@ -102,7 +102,7 @@ function dispatch(action) {
   else if (action === 'restart') play(currentMode);
   else if (action === 'menu') {
     phone.hide();
-    phone.stopRadio();
+    if (!settings.values.chicoNerd) phone.stopRadio();
     audio.mode('menu');
     showMainMenu();
   }
@@ -118,7 +118,7 @@ function toggleEffect(code) {
     hud.message(values.crt ? 'CRT LIGADO' : 'CRT DESLIGADO');
   } else if (code === 'F3') {
     values.pixels = !values.pixels;
-    hud.message(values.pixels ? 'RESOLUÇÃO RETRÔ' : 'RESOLUÇÃO NATIVA');
+    hud.message(values.pixels ? 'ARTE PIXELADA' : 'RESOLUÇÃO NATIVA');
   } else {
     values.palette = !values.palette;
     hud.message(values.palette ? 'PALETA REDUZIDA' : 'PALETA COMPLETA');

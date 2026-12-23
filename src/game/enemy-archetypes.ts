@@ -1,8 +1,8 @@
 export const archetypes = {
   levi: {
-    name: 'Levi Feras', color: 0xf1a049, health: 82, speed: 3.8,
+    name: 'Levi Feras', color: 0xf1a049, health: 220, speed: 4.4,
     radius: 0.56, scale: 0.86, range: 3.8, reach: 2.85,
-    windup: 0.92, recovery: 1.42, damage: 13, cooldown: 0.85,
+    windup: 0.92, recovery: 1.12, damage: 19, cooldown: 0.55,
   },
   pursuer: {
     name: 'Caçador',
@@ -202,7 +202,7 @@ export const creatureKinds = ['beetle', 'wisp', 'gecko'] as const;
 export const bossKinds = ['operator', 'mole', 'regent', 'warden', 'levi'] as const;
 export type BossKind = (typeof bossKinds)[number];
 export const bossPatterns = {
-  levi: [['crush', 'wave']],
+  levi: [['crush', 'wave'], ['dash', 'wave', 'crush'], ['volley', 'dash', 'wave', 'crush']],
   operator: [
     ['dash', 'wave', 'volley'],
     ['wave', 'dash', 'volley', 'wave'],

@@ -175,7 +175,7 @@ export function createPlayerController({
     P.coy = 0;
     P.parkourTime = 1.6;
     hud.message(track.cable ? 'SURF NO CABO' : 'GRIND');
-    audio.play('rail');
+    audio.play('rail', { speed, cable: track.cable });
     style?.award(track.cable ? 'cable-surf' : 'grind', 16);
     return true;
   }
@@ -878,7 +878,7 @@ export function createPlayerController({
         P.parkourTime = 1.3;
         if (Math.floor(P.t * 27) !== Math.floor((P.t - dt) * 27))
           fx.burst(P.pos.x, P.pos.y + 0.05, P.pos.z, 2, track.cable ? fx.SM2 : fx.SM);
-        if (Math.floor(P.t * 10) !== Math.floor((P.t - dt) * 10)) audio.play('rail');
+        if (Math.floor(P.t * 10) !== Math.floor((P.t - dt) * 10)) audio.play('rail', { speed, cable: track.cable });
       }
       if (P.queuedAttack && canAttack(P.offense, true)) {
         finishGrind(true);
@@ -1156,7 +1156,7 @@ export function createPlayerController({
   function animPlayer(rdt, alpha, playing, phone) {
     const m = P.m,
       at = !phone && P.st === 'atk' ? P.atk : null,
-      spd = phone ? 0 : Math.hypot(P.vel.x, P.vel.z);
+      spd = phone || P.driving ? 0 : Math.hypot(P.vel.x, P.vel.z);
     m.g.position.lerpVectors(P.previous, P.pos, alpha);
     m.g.rotation.y = P.yaw;
     m.side = P.wsd || 1;
@@ -1184,6 +1184,7 @@ export function createPlayerController({
         spd,
         air: !phone && !P.grounded,
         vy: phone ? 0 : P.vel.y,
+        swimming:P.swimming,
         mode: phone ? 'free' : P.st === 'vault' ? 'mantle' : P.st,
         t: P.t,
         u: clamp(P.t / (P.st === 'vault' ? move.vault.duration : move.mantle.duration), 0, 1),
@@ -1220,7 +1221,7 @@ export function createPlayerController({
       rdt,
     );
     m.mats.forEach((x) =>
-      x.emissive.setHex(P.counter > 0 && P.st === 'free' ? 0x5a4a10 : P.inv > 0 ? 0x1a5a66 : 0),
+      x.emissive.setHex(P.counter > 0 && P.st === 'free' ? 0x5a4a10 : P.inv > 0 ? 0x9eeaff : 0xffeddf),
     );
   }
 
@@ -1233,7 +1234,10 @@ export function createPlayerController({
   function playMovementSounds(rdt) {
     const spd = Math.hypot(P.vel.x, P.vel.z),
       slamEnd = _pst === 'atk' && P.atk && P.atk.slam;
-    if (P.grounded && !_pg && _pvy < -5 && !slamEnd) audio.play('land', clamp((-_pvy - 5) / 22, 0, 1));
+    if (P.grounded && !_pg && _pvy < -5 && !slamEnd) {
+      audio.play('land', clamp((-_pvy - 5) / 22, 0, 1));
+      _stepT = .15; // The landing already includes the first footfall.
+    }
     if (P.grounded && P.st === 'free' && spd > 2) {
       _stepT -= rdt;
       if (_stepT <= 0) {

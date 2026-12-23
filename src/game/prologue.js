@@ -29,11 +29,11 @@ const prompts = [
   { action: 'atk', pad: 'X', label: 'Quebre o batente travado', at: [5.35, .72, 1.58] },
   { action: 'dash', pad: 'RB', label: 'Atravesse a janela com a Nami', at: [8.25, 0, 1.58] },
 ];
-const length = 2.8;
+const length = 2.05;
 
 export function createPrologue({ layout, guideTo, fx, scene, camera, player, placePlayer, controls, physics, enemies, hud, audio, settings, onScene, onComplete }) {
   const set = createPrologueSet(scene, physics);
-  const chase = createRooftopEscape({scene,set,layout,guideTo,fx,camera,player,placePlayer,enemies,hud,controls,audio,settings,onScene,onComplete});
+  const chase = createRooftopEscape({scene,set,physics,layout,guideTo,fx,camera,player,placePlayer,enemies,hud,controls,audio,settings,onScene,onComplete});
   const hero = player.m;
   const aim = new Vector3(), base = new Vector3(), goal = new Vector3(), drift = new Vector3();
   const escapePosition = new Vector3();
@@ -54,7 +54,7 @@ export function createPrologue({ layout, guideTo, fx, scene, camera, player, pla
     opponent = enemies.boss;
     phase = 'fight';
     set.door(.9);
-    set.paper(-3.2, 0, -2.05, -.22, 0);
+    set.poseCompanion(-3.2, 0, -2.05, -.22, 0);
     hud.prologue('fight');
   }
 
@@ -87,12 +87,14 @@ export function createPrologue({ layout, guideTo, fx, scene, camera, player, pla
     let hint = `${key('fwd')}${key('left')}${key('back')}${key('right')} · Aproxime-se   /   ${key('lock')} · Fixar alvo`;
     if (opponent.pattern && opponent.t < opponent.wind)
       hint = opponent.pattern === 'wave' ? `${key('jump')} · Salte sobre a onda   /   A no controle`
+        : opponent.pattern === 'dash' ? `Investida! Saia da faixa com ${key('dodge')} + direção lateral`
+        : opponent.pattern === 'volley' ? `Três tiros! Esquive para o lado com ${key('dodge')}`
         : `${key('dodge')} · Esquive   /   ${key('parry')} · Apare no impacto`;
     else if (opponent.vulnerable > 0)
       hint = `Agora! ${key('atk')} ou clique esquerdo · Golpe rápido   /   ${key('heavy')} · Golpe forte`;
-    hud.objective({ chapter:'Prólogo', title:'Enfrente Levi Feras', hint, count:null, progress:null, seconds:null, boss:opponent });
+    hud.objective({ chapter:`Prólogo • Fase ${opponent.phase}/3`, title:'Enfrente Levi Feras', hint, count:null, progress:null, seconds:null, boss:opponent });
     const sway = Math.sin(time * 3.7) * .4;
-    set.paper(-3.72 + sway, 0, -2.04 + Math.sin(time * 3.7 + 1) * .19, -.28 + sway * .43, time, .5);
+    set.poseCompanion(-3.72 + sway, 0, -2.04 + Math.sin(time * 3.7 + 1) * .19, -.28 + sway * .43, time, .5);
   }
 
   function pose(actor, dt, spd = 0, air = false, mode = 'free') {
@@ -103,22 +105,22 @@ export function createPrologue({ layout, guideTo, fx, scene, camera, player, pla
     const model = opponent.m;
     hero.g.visible = true;
     if (shot === 'bed') {
-      hero.g.position.copy(base.set(-3.92, .70, -1.8).add(house));
+      hero.g.position.copy(base.set(-3.92, .96, -1.8).add(house));
       hero.g.rotation.set(-Math.PI / 2 + .035, 0, -.07);
       pose(hero,dt);
       hero.head.rotation.z = -.18 + Math.sin(time * 2.2) * .041;
       hero.eL.rotation.x = -.46;
-      set.paper(-2.83, .86, -1.91, .02, time, .09, -Math.PI / 2 + .04);
+      set.poseCompanion(-2.83, .95, -1.73, .02, time, .09, -Math.PI / 2 + .04);
       model.g.visible = false;
       set.door(-1);
     } else {
       if (entrance < 0) { entrance = 0; audio.play('shock'); }
       entrance = Math.min(1.3, entrance + dt);
       const walk = smoothstep(clamp(entrance / .96,0,1));
-      hero.g.position.copy(base.set(-3.68 + walk * 3.26, .68 * (1 - walk), -1.4 + walk * 3.25).add(house));
+      hero.g.position.copy(base.set(-3.68 + walk * 3.26, .96 * (1 - walk), -1.4 + walk * 3.25).add(house));
       hero.g.rotation.set(-Math.PI / 2 * (1 - walk), 1.4 - walk * 2.92, 0);
       pose(hero,dt, Math.sin(walk * Math.PI) * 7);
-      set.paper(-2.85 - walk * .76, .86 * (1 - walk), -1.91 + walk * .27, .15 + walk * .78, time, walk * .6, -Math.PI / 2 * (1 - walk));
+      set.poseCompanion(-2.85 - walk * .76, .95 * (1 - walk), -1.73 + walk * .27, .15 + walk * .78, time, walk * .6, -Math.PI / 2 * (1 - walk));
       model.g.visible = true;
       model.g.position.copy(base.set(2.38 - walk * 2.15, 0, -4.87 + walk * 3.59).add(house));
       model.g.rotation.y = -.65 + walk * .38;
@@ -146,7 +148,7 @@ export function createPrologue({ layout, guideTo, fx, scene, camera, player, pla
       model.g.visible = time < 1.4;
       pose(model,dt,7);
       pose(hero,dt,4.2 * (1 - run));
-      set.paper(-3.5 + run * 3.2, 0, -1.7 + run * 3.42, .53 + run, time, .73);
+      set.poseCompanion(-3.5 + run * 3.2, 0, -1.7 + run * 3.42, .53 + run, time, .73);
       set.fire(.2 + run * .6,time);
     } else {
       model.g.visible = false;
@@ -159,7 +161,7 @@ export function createPrologue({ layout, guideTo, fx, scene, camera, player, pla
       escapePosition.lerp(base, 1 - Math.exp(-12 * dt));
       hero.g.position.copy(escapePosition).add(house);
       pose(hero,dt,exploding && !failed ? 8 : 4.5, base.y > .28);
-      set.paper(escapePosition.x - (exploding && !failed ? .76 : .59), Math.max(0,escapePosition.y - .07), escapePosition.z - .42, .12, time + prompt, 1);
+      set.poseCompanion(escapePosition.x - (exploding && !failed ? .76 : .59), Math.max(0,escapePosition.y - .07), escapePosition.z - .42, .12, time + prompt, 1);
       if (exploding) set.explode(time);
       else set.fire(.6 + prompt * .24, time);
     }
@@ -199,7 +201,7 @@ export function createPrologue({ layout, guideTo, fx, scene, camera, player, pla
       hud.escape(null);
     },
     step(defeated,dt) {
-      if (chase.active) return chase.step(defeated);
+      if (chase.active) return chase.step(defeated,dt);
       if (phase === 'establish' && time > .85) {
         phase = 'opening';
         hud.dialog(opening, resetFight, cut);
@@ -223,7 +225,7 @@ export function createPrologue({ layout, guideTo, fx, scene, camera, player, pla
         hud.message('DE NOVO · FIQUE DENTRO DA CASA');
         return false;
       }
-      if (opponent.hp > opponent.mhp * .3) return true;
+      if (opponent.hp > 0) return true;
       lastHero.copy(player.pos);
       lastLevi.copy(opponent.pos);
       onScene();

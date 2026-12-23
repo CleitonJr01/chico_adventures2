@@ -6,6 +6,7 @@ import { archetypes, bossKinds, bossPatterns, creatureKinds } from './enemy-arch
 import { areaPatterns, createBossHazards } from './hazards';
 
 const MAX_ATTACKS = 2;
+const volleyAngles = [-.17, .17];
 const WorldUp = new THREE.Vector3(0, 1, 0);
 const attackPatterns = {
   beetle: ['wave', 'crush'],
@@ -40,6 +41,7 @@ export function createEnemies({
   const ringGeometry = new THREE.RingGeometry(0.92, 1, 36).rotateX(-Math.PI / 2);
   const lineGeometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5);
   const flash = new THREE.Color();
+  const steerMatrix = new THREE.Matrix4();
   const aim = v(),
     projectileEnd = v(),
     toPlayer = v(),
@@ -76,13 +78,17 @@ export function createEnemies({
     const creature = creatureKinds.includes(kind);
     const rig = creature ? createCreatureRig(kind, scene) : createCastRig(cast, kind, (1.78 * spec.scale) / 0.79, scene);
     if (layout?.cityPlan && kind === 'gunner') {
-      const pistol = new THREE.Mesh(new THREE.BoxGeometry(.14,.16,.52),
-        new THREE.MeshStandardMaterial({color:0x242333}));
-      pistol.position.set(0,.14,.25);
-      const muzzle = new THREE.Mesh(new THREE.BoxGeometry(.11,.12,.15),
+      // The grip follows the animated palm, including while the arm aims.
+      const metal = new THREE.MeshStandardMaterial({color:0x282039,roughness:.42});
+      const pistol = new THREE.Mesh(new THREE.BoxGeometry(.059,.066,.212),metal);
+      pistol.rotation.x = Math.PI/2;
+      pistol.position.set(-.007,-.091,.004);
+      const muzzle = new THREE.Mesh(new THREE.BoxGeometry(.047,.052,.061),
         new THREE.MeshStandardMaterial({color:0xf5af45}));
-      muzzle.position.z=.31;
-      pistol.add(muzzle);
+      muzzle.position.z=.123;
+      const grip = new THREE.Mesh(new THREE.BoxGeometry(.045,.089,.046),metal);
+      grip.position.set(0,-.049,-.075);
+      pistol.add(muzzle,grip);
       rig.hdR.add(pistol);
     }
     rig.g.visible = false;
@@ -121,6 +127,14 @@ export function createEnemies({
       vulnerable: 0,
       yaw: 0,
     };
+    // Draw each lane in the same local space as the central warning.
+    if (kind === 'levi') {
+      for (const angle of volleyAngles) {
+        const wing = new THREE.Mesh(lineGeometry, enemy.line.material);
+        enemy.line.add(wing);
+        wing.userData.angle = angle;
+      }
+    }
     physics.register(enemy, enemy.boss ? 2.7 : Math.max(1.62, enemy.r * 2 + 0.12));
     enemies.push(enemy);
     return enemy;
@@ -370,7 +384,7 @@ export function createEnemies({
     enemy.pressureWindow -= dt;
     if (enemy.pressureWindow <= 0) enemy.pressure = 0;
     if (enemy.firstHit !== undefined) enemy.firstHit += dt;
-    const threshold = enemy.kind === 'warden' ? (enemy.phase === 1 ? 0.68 : 0.34) : 0.52;
+    const threshold = bossPatterns[enemy.kind]?.length === 3 ? (enemy.phase === 1 ? 0.68 : 0.34) : 0.52;
     if (enemy.boss && enemy.phase < bossPatterns[enemy.kind].length && enemy.hp <= enemy.mhp * threshold) {
       enemy.phase++;
       hazards.clear();
@@ -443,8 +457,7 @@ export function createEnemies({
           if (enemy.pattern === 'bolt') fire(enemy);
           if (enemy.pattern === 'volley') {
             fire(enemy);
-            fire(enemy, -0.17);
-            fire(enemy, 0.17);
+            for (const angle of volleyAngles) fire(enemy, angle);
           }
           if (enemy.pattern === 'pounce' && enemy.grounded) enemy.vel.y = 8.8;
           sound(enemy, enemy.pattern === 'wave' || areaPatterns.has(enemy.pattern) ? 'shock' : 'lunge');
@@ -455,7 +468,7 @@ export function createEnemies({
           fire(enemy, 0.21);
         }
         if (enemy.pattern === 'dash' || enemy.pattern === 'pounce') {
-          const speed = enemy.boss ? 26 : enemy.pattern === 'pounce' ? (time < 0.23 ? 20 : 11) : 19;
+          const speed = enemy.kind === 'levi' ? 16 : enemy.boss ? 26 : enemy.pattern === 'pounce' ? (time < 0.23 ? 20 : 11) : 19;
           enemy.vel.x = Math.sin(enemy.yaw) * speed;
           enemy.vel.z = Math.cos(enemy.yaw) * speed;
         }
@@ -500,7 +513,8 @@ export function createEnemies({
     const windup = enemy.hp > 0 && pattern && enemy.t < enemy.wind;
     const wave = enemy.hp > 0 && pattern === 'wave' && !windup && enemy.t - enemy.wind <= activeWindow(enemy);
     const ranged = pattern === 'bolt' || pattern === 'volley';
-    const aimed = ranged || pattern === 'pounce';
+    const rush = enemy.kind === 'levi' && pattern === 'dash';
+    const aimed = ranged || pattern === 'pounce' || rush;
     enemy.m.g.visible = visible;
     enemy.bar.visible = visible && enemy.hp > 0 && !enemy.boss;
     enemy.ring.visible = visible && !areaPatterns.has(pattern) && (wave || (!!windup && !aimed));
@@ -517,7 +531,15 @@ export function createEnemies({
     const mode = enemy.hp <= 0 ? 'dead' : enemy.stun > 0 ? 'hurt' : charging ? 'dash' : 'free';
     if (model.perform) model.perform(enemy, dt);
     else animRig(model, { spd: speed, mode, air: !enemy.grounded, vy: enemy.vel.y, tw: 1 }, dt);
-    if (windup && !model.perform) {
+    if (enemy.kind === 'gunner' && ranged && (windup || enemy.t < enemy.wind + .24)) {
+      const raise = Math.min(1, enemy.t / (enemy.wind * .64));
+      const recoil = windup ? 0 : Math.sin(Math.PI * (enemy.t - enemy.wind) / .24);
+      model.sR.rotation.x = (-1.49 - Math.asin(enemy.direction.y)) * raise - .32 * recoil;
+      model.eR.rotation.x = -.08 * raise;
+      model.sL.rotation.x = -.86 * raise;
+      model.eL.rotation.x = -.77 * raise;
+      model.torso.rotation.x = -.1 * recoil;
+    } else if (windup && !model.perform) {
       const progress = enemy.t / enemy.wind;
       model.torso.rotation.x = (ranged ? -0.11 : -0.4) * progress;
       model.sR.rotation.x = (ranged ? -1.3 : 1.4) * progress;
@@ -546,8 +568,17 @@ export function createEnemies({
     if (enemy.line.visible) {
       enemy.line.position.copy(model.g.position).y += 0.035;
       enemy.line.rotation.y = enemy.yaw;
-      const width = pattern === 'pounce' ? 0.55 : 0.1;
-      enemy.line.scale.set(followUp ? 1.3 : width + (0.16 * enemy.t) / enemy.wind, 1, enemy.spec.range);
+      const width = rush ? 1.6 : pattern === 'pounce' ? 0.55 : 0.1;
+      enemy.line.scale.set(followUp ? 1.3 : width + (0.16 * enemy.t) / enemy.wind, 1, rush ? 6.4 : enemy.spec.range);
+      for (const wing of enemy.line.children) {
+        wing.visible = pattern === 'volley';
+        if (!wing.visible) continue;
+        // Cancel the nonuniform scale of the primary warning before rotating.
+        wing.matrixAutoUpdate = false;
+        wing.matrix.makeScale(1 / enemy.line.scale.x, 1, 1 / enemy.line.scale.z)
+          .multiply(steerMatrix.makeRotationY(wing.userData.angle)).scale(enemy.line.scale);
+        wing.matrixWorldNeedsUpdate = true;
+      }
       enemy.line.material.opacity = followUp ? 0.38 : 0.28 + (0.5 * enemy.t) / enemy.wind;
     }
     if (enemy.ring.visible) {

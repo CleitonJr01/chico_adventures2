@@ -17,6 +17,9 @@
         <span id="threats" hidden></span>
           <span id="city-wallet" hidden></span>
       </div>
+      <div id="radar" hidden>
+        <canvas width="200" height="200" aria-label="Minimapa de Itabuna. Amarelo indica o objetivo, vermelho indica inimigos."></canvas>
+      </div>
       <div class="style-meter">
         <span class="small-label">ESTILO</span>
         <strong id="rank">D</strong>
@@ -135,10 +138,13 @@
                 <input id="setting-crt" data-setting="crt" type="range" min="0" max="1" step=".05" />
               </label>
               <label class="setting-row setting-switch">
-                Resolução retrô <input data-setting="pixels" type="checkbox" />
+                Arte pixelada <input data-setting="pixels" type="checkbox" />
               </label>
               <label class="setting-row setting-switch">
-                Paleta reduzida <input data-setting="palette" type="checkbox" />
+                Paleta em tons marcados <input data-setting="palette" type="checkbox" />
+              </label>
+              <label class="setting-row setting-switch">
+                Raios em espaço de tela <input data-setting="rays" type="checkbox" />
               </label>
               <label class="setting-row setting-switch">
                 Ajuste automático de desempenho <input data-setting="adaptive" type="checkbox" />
@@ -172,7 +178,12 @@
           </div>
           <div id="pane-audio" class="settings-content" role="tabpanel" aria-labelledby="settings-tab-audio" hidden>
             <div class="setting-group">
-              <h3>Volume</h3>
+              <h3>Trilha sonora</h3>
+              <label class="setting-row setting-switch">
+                Modo ChicoNerd
+                <input id="chiconerd-mode" data-setting="chicoNerd" type="checkbox" aria-describedby="chiconerd-description" />
+              </label>
+              <p class="controls-copy" id="chiconerd-description">Troca a trilha por 6 músicas. Escolha a faixa na rádio do celular.</p>
               <label class="setting-row setting-range" for="music-volume">
                 <span>Música</span><output for="music-volume" aria-hidden="true"></output>
                 <input id="music-volume" type="range" min="0" max="1" step=".1" />

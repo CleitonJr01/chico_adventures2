@@ -1,3 +1,4 @@
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import * as T from 'three';
 import { addCitySign } from './city-sign';
 
@@ -55,16 +56,29 @@ export function trajectory(pos,yaw,target,pizza) {
 
 export function createDeliveries({scene,player,controls,physics,hud,audio,fx,plan,wallet,mission,profile}) {
   const routes=deliveryRoutes(plan);
-  const cube=new T.BoxGeometry();
+  const cube=new RoundedBoxGeometry(1,1,1,1,.05);
   function box(parent,color,size,at) {
     const mesh=new T.Mesh(cube,new T.MeshStandardMaterial({color}));
+    mesh.castShadow=mesh.receiveShadow=true;
     mesh.scale.set(...size);
     mesh.position.fromArray(at);
     parent.add(mesh);
     return mesh;
   }
   for(const {start:[x,y,z],name,color,stops} of routes) {
+    scene.userData.obstacles?.push([x,y,z+.68,1.5,1.07,.78],
+      [x,y+1.07,z+.69,.12,.75,.12],[x,y+1.81,z+.68,2.4,.92,.15]);
     box(scene,color,[1.42,1,.72],[x,y+.5,z+.68]);
+    box(scene,0x253349,[1.5,.105,.76],[x,y+.076,z+.68]);
+    box(scene,0xffe1a5,[1.53,.095,.84],[x,y+1.018,z+.68]);
+    box(scene,0x212c41,[1.06,.156,.032],[x,y+.746,z+.31]);
+    box(scene,0xffd869,[1.13,.035,.089],[x,y+.833,z+.295]);
+    box(scene,0xf7efce,[.437,.255,.034],[x,y+.399,z+.31]);
+    for(const side of [-1,1]){
+      box(scene,color,[.253,.032,.041],[x+side*.102,y+.438,z+.294]).rotation.z=side*.49;
+      box(scene,0xffeec4,[.38,.1,.32],[x+side*.371,y+1.12,z+.615]);
+      box(scene,color,[.4,.025,.344],[x+side*.371,y+1.16,z+.615]);
+    }
     box(scene,0x293349,[.12,1.82,.12],[x,y+.91,z+.69]);
     const sign=addCitySign(scene,{name,detail:'PLANTÃO • ENTREGAS',accent:'#ffcf56',at:[x,y+2.27,z+.61],width:2.4,height:.92,yaw:Math.PI});
     const back=sign.clone(); back.rotation.y=0; back.position.z+=.14; scene.add(back);
@@ -97,6 +111,7 @@ export function createDeliveries({scene,player,controls,physics,hud,audio,fx,pla
     return !job && routes.find(r=>player.pos.distanceToSquared(point.fromArray(r.start))<4);
   }
   function finish() {
+    audio.cue(left ? 'win' : 'loss');
     const {coins,accuracy}=payout(done,attempts,left);
     const paid=profile?profile.settle(routes.indexOf(job),coins,done===job.stops.length):(wallet.pay(coins),coins);
     hud.dialog([{speaker:job.name,role:left?'Rota concluída':'Tempo esgotado',
@@ -151,9 +166,9 @@ export function createDeliveries({scene,player,controls,physics,hud,audio,fx,pla
       flight=null;
       if(!hit) { hud.message('ERROU • APROXIME-SE E VIRE PARA O ALVO'); audio.play('back'); return; }
       fx.burst(target.x,target.y,target.z,12,fx.SM2);
-      audio.play('checkpoint');
       hud.message('ENTREGA CERTA!');
       if(++done===job.stops.length) return finish();
+      audio.play('checkpoint');
       target.fromArray(job.stops[done].at);
     },
     draw(now,active) {

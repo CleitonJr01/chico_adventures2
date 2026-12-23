@@ -1,6 +1,8 @@
+import {createWorkPack} from './work-pack';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import * as T from 'three';
 import {createVehicleWorkshop} from './vehicle-models';
-import {createCastRig} from './rig';
+import {animRig,createCastRig} from './rig';
 import {careers,levelFor} from './nerd-profile';
 
 const street=(x,z)=>[x,.12,z];
@@ -23,27 +25,40 @@ export function workRoutes(climbs) {
 export function createWork({player,physics,scene,cast,controls,view,profile,jobs,enemies,climbs,hud,mission},capture) {
   const routes=workRoutes(climbs);
   const taxi=createVehicleWorkshop().create({model:'taxi',size:[1.76,1.52,3.55],color:0xffc327});
-  const bike=new T.Group(), uniform=new T.Group(), prop=new T.Group();
-  const person=createCastRig(cast,'adulto',1.67/cast.get('adulto').getObjectByProperty('isSkinnedMesh',true).geometry.boundingBox.max.y,scene).g;
+  const bike=new T.Group(), prop=new T.Group();
+  const pack=createWorkPack(player.m.torso);
+  const resident=createCastRig(cast,'adulto',1.67/cast.get('adulto').getObjectByProperty('isSkinnedMesh',true).geometry.boundingBox.max.y,scene);
+  const person=resident.g;
   const dye=new T.MeshStandardMaterial();
   function part(parent,x,y,z,w,h,d,color) {
-    const m=new T.Mesh(new T.BoxGeometry(w,h,d),color?new T.MeshStandardMaterial({color}):dye);
-    m.position.set(x,y,z);parent.add(m);
+    const m=new T.Mesh(new RoundedBoxGeometry(w,h,d,2,.065),color?new T.MeshStandardMaterial({color}):dye);
+    m.castShadow=m.receiveShadow=true;
+    m.position.set(x,y,z);parent.add(m);return m;
   }
   for(const z of [-.58,.58]){
-    const wheel=new T.Mesh(new T.CylinderGeometry(.32,.32,.18,12),new T.MeshStandardMaterial({color:0x232638}));
-    wheel.rotation.z=Math.PI/2; wheel.position.set(0,.32,z);bike.add(wheel);
+    for(const [radius,width,color] of [[.32,.15,0x202336],[.219,.16,0xa7b7c6],[.168,.165,0x303546],[.075,.21,0xb9c7d0]]){
+      const wheel=new T.Mesh(new T.CylinderGeometry(radius,radius,width,24),new T.MeshStandardMaterial({color,roughness:.52}));
+      wheel.rotation.z=Math.PI/2;wheel.position.set(0,.32,z);bike.add(wheel);
+      wheel.castShadow=true;
+    }
+    part(bike,0,.646,z,.23,.084,.4).rotation.x=-z*.25;
   }
-  part(bike,0,.62,0,.43,.29,1.37);
-  part(bike,0,.93,.58,.12,.64,.12,0x42415c);
-  part(bike,0,1.2,.58,.74,.09,.09,0x222435);
-  part(uniform,0,1,-.25,.57,.57,.3);
-  part(uniform,0,1,-.41,.55,.09,.04,0xffeb98);
-  part(uniform,0,1.73,.08,.59,.1,.64);
+  for(const side of [-1,1]){
+    part(bike,.122*side,.53,-.32,.068,.068,.74,0x424353).rotation.x=-.57;
+    part(bike,.125*side,.737,.471,.05,.859,.051,0xa8b5c4).rotation.x=-.24;
+    part(bike,.33*side,1.27,.4,.13,.09,.047,0x445276);
+    part(bike,.315*side,1.19,.396,.025,.16,.023,0x313945);
+  }
+  part(bike,0,.61,0,.36,.42,.54,0x303448);
+  part(bike,0,.819,.18,.42,.255,.49).rotation.x=-.22;
+  part(bike,0,.827,-.235,.39,.141,.57,0x262035);
+  part(bike,0,.971,.54,.258,.181,.117,0xffe69b);
+  part(bike,0,.79,-.534,.265,.069,.068,0xff3e41);
+  part(bike,0,1.134,.4,.74,.058,.059,0x222435);
   part(prop,0,.45,0,.58,.9,.57);
   part(prop,0,.89,0,.66,.08,.66,0xfef5db);
-  scene.add(taxi,bike,uniform,prop);
-  const assets=[taxi,bike,uniform,prop,person];
+  scene.add(taxi,bike,prop);
+  const assets=[taxi,bike,prop,person];
   const hide=()=>assets.forEach(m=>m.visible=false);
   hide();
   let id=-1,index=0,left=0,phase=0,fight=false;
@@ -53,6 +68,8 @@ export function createWork({player,physics,scene,cast,controls,view,profile,jobs
   const close=()=>goal() && player.pos.distanceTo(point.fromArray(goal()))<(driving()?3:2.55);
   function cancel() {
     if(fight) enemies.setRoster([]);
+    player.m.riding=false;
+    pack.equip(-1);
     fight=false; id=-1; index=0; jobs.reset(); hide();
   }
   function finish() {
@@ -72,6 +89,7 @@ export function createWork({player,physics,scene,cast,controls,view,profile,jobs
     if(index===0&&(id===2||id===3)){
       if(player.st!=='free'||player.pos.y>1){hud.message('Pare no ponto para embarcar');return true;}
       player.lock=null;
+      player.m.riding=id===2;
     }
     if(id===5 || id===11&&index<2) capture(false);
     if(id===8||id===9&&!index) {
@@ -109,27 +127,27 @@ export function createWork({player,physics,scene,cast,controls,view,profile,jobs
       if(Math.hypot(v.x,v.z)>.6) player.yaw=Math.atan2(v.x,v.z);
       physics.move(player,dt,1);
     },
-    draw(now,visible) {
+    draw(now,visible,dt) {
       hide();
       const i=this.active;
-      if(!visible)return;
-      const outfit=i<0?profile.data.outfit:i;
+      const outfit=visible?(i<0?profile.data.outfit:i):-1;
+      pack.equip(id===3&&driving()||id===7&&index===1?-1:outfit);
       if(!careers[outfit])return;
       dye.color.setHex(careers[outfit][3]);
-      for(const m of [bike,taxi,uniform]) {
+      for(const m of [bike,taxi]) {
         m.position.copy(player.m.g.position);m.rotation.y=player.yaw;
       }
-      uniform.visible=true;
       if(id<0)return;
       if(driving()){
         taxi.visible=id===3;bike.visible=id===2;
-        if(taxi.visible) player.m.g.visible=uniform.visible=false;
+        if(taxi.visible) player.m.g.visible=false;
       }
-      if(id===7&&index===1){
+      const carried=id===7&&index===1;
+      if(carried){
         person.visible=true;
         person.position.copy(player.m.g.position);
         person.rotation.y=player.yaw;
-        person.translateZ(-.45);person.position.y+=.36;
+        person.translateZ(-.52);person.position.y+=.32;
       }
       const at=goal();
       if(!index&&(id===2||id===3)){
@@ -139,7 +157,9 @@ export function createWork({player,physics,scene,cast,controls,view,profile,jobs
       if(!at)return;
       if([3,5,7].includes(id) && (id===5||index===(id===3?1:0))){
         person.visible=true;person.position.fromArray(at);person.position.x+=1.1;
+        person.rotation.y=Math.atan2(player.pos.x-person.position.x,player.pos.z-person.position.z);
       }
+      if(person.visible) animRig(resident,{mode:'free',spd:0,air:false,vy:0,tw:1,carried},dt);
       if([4,6,9].includes(id)){
         prop.visible=true;prop.position.fromArray(at);
         if(id===6)prop.scale.y=2;

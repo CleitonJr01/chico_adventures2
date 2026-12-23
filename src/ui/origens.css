@@ -275,3 +275,47 @@ body:has(#npc-dialog:not([hidden])) :is(#scan, #game-fade[data-fading]) { z-inde
 .life-app h3 {color:#ffda87;margin:.75rem 0 .48rem;font-size:.85rem}
 #chico-phone .life-app button {text-align:left;white-space:pre-line;padding:.64rem;width:100%;margin-bottom:.38rem;line-height:1.5;border-left:3px solid #95e0bc}
 .life-app canvas,.life-app img {width:100%;background:#0a1325;border:1px solid #506588;margin-bottom:.5rem}
+
+#game-hud {
+  --radar-size: clamp(98px,min(18vw,26vh),190px);
+  --radar-edge: clamp(12px,2.4vh,28px);
+}
+#radar {
+  position:absolute;
+  right:var(--radar-edge);
+  top:var(--radar-edge);
+  width:var(--radar-size);
+  aspect-ratio:1;
+  background:#17122c;
+  padding:4px;
+  clip-path:polygon(0 0,93% 0,100% 7%,100% 100%,7% 100%,0 93%);
+}
+#radar canvas {
+  border:2px solid #a3f0d6;
+  clip-path:polygon(0 0,94% 0,100% 6%,100% 100%,6% 100%,0 94%);
+}
+#radar:not([hidden]) + .style-meter {
+  top:calc(var(--radar-edge) + var(--radar-size) - 1px);
+  right:var(--radar-edge);
+  width:var(--radar-size);
+  min-width:0;
+  display:grid;
+  grid-template-columns:1fr auto;
+  gap:1px;
+  padding:2px 8px 6px;
+  background:linear-gradient(110deg,transparent 6%,#17122cf5 6%);
+  text-align:right;
+  align-items:center;
+}
+#radar:not([hidden]) + .style-meter #rank {grid-area:1/2/3/3;font-size:clamp(20px,4vh,34px);margin-left:6px}
+#radar:not([hidden]) + .style-meter .small-label {font:800 9px var(--mono);color:#ffdb70;letter-spacing:1px}
+#radar:not([hidden]) + .style-meter #score {font-size:11px}
+#radar:not([hidden]) + .style-meter .style-track {grid-area:3/1/4/3;margin:2px 0 0}
+@media(max-width:850px){
+  #game-hud .objective{max-width:calc(100vw - var(--radar-size) - 48px);padding:.52rem .64rem;row-gap:.25rem}
+  #game-hud #boss{left:1rem;top:calc(7.2rem + 1vh);transform:none;width:min(58vw,19rem)}
+}
+@media(max-height:420px){
+  #game-hud{--radar-size:84px;--radar-edge:8px}
+  #radar:not([hidden]) + .style-meter .small-label{display:none}
+}

@@ -1,3 +1,4 @@
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import * as T from 'three';
 import { addCitySign } from './city-sign';
 import { createCastRig, animRig } from './rig';
@@ -24,7 +25,7 @@ export function destinations(plan) {
       districtAt(plan,b.x,b.z)===district).sort((a,b)=>distance(a)-distance(b))[0];
     used.add(b);
     const side=b.front==='north'?-1:1;
-    return {kind,name,tier,district,side,at:[b.x+(kind==='pizza'?3:tier===0?.7:0),.12,b.z+side*(b.d/2+1.42)]};
+    return {kind,name,tier,district,side,doorX:b.x,at:[b.x+(kind==='pizza'?3:tier===0?.7:0),.12,b.z+side*(b.d/2+1.42)]};
   });
 }
 
@@ -37,7 +38,7 @@ export function createVenues({scene,cast,plan,physics,player,placePlayer,profile
   room.position.y=floor;
   room.visible=false;
   const actor=createCastRig(cast,'adulta',1.68/cast.get('adulta').getObjectByProperty('isSkinnedMesh',true).geometry.boundingBox.max.y,room);
-  const unit=new T.BoxGeometry(), paints=new Map();
+  const unit=new RoundedBoxGeometry(1,1,1,1,.044), paints=new Map();
   const props=new T.Group();
   room.add(props);
   const solids=[];
@@ -45,7 +46,7 @@ export function createVenues({scene,cast,plan,physics,player,placePlayer,profile
   function box(x,y,z,w,h,d,color,solid=false) {
     if(!paints.has(color)) paints.set(color,new T.MeshStandardMaterial({color,roughness:.85}));
     const m=new T.Mesh(unit,paints.get(color));
-    m.scale.set(w,h,d); m.position.set(x,y,z); props.add(m);
+    m.scale.set(w,h,d); m.position.set(x,y,z); m.receiveShadow=true; m.castShadow=solid&&h<2; props.add(m);
     if(solid) {
       const body=solids[count]??=physics.solidBox([w,h,d]);
       body.set(new T.Vector3(x,floor+y-h/2,z));
@@ -57,7 +58,7 @@ export function createVenues({scene,cast,plan,physics,player,placePlayer,profile
     const [x,,z]=v.at;
     const yaw=v.side>0?0:Math.PI;
     const detail=v.kind==='home'?'MORADIA':districts[v.district][0];
-    const label=addCitySign(scene,{name:v.name,detail,accent:'#f7ca66',width:2.76,height:.79,yaw,at:[x,2.21,z-v.side*1.1]});
+    const label=addCitySign(scene,{name:v.name,detail,accent:'#f7ca66',width:2.2,height:.68,yaw,at:[v.doorX,1.85,z-v.side*1.22]});
     const pad=new T.Mesh(new T.RingGeometry(.63,.75,8).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:0xffdd72}));
     pad.position.set(x,.15,z);
     scene.add(pad);

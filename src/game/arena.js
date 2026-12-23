@@ -1,3 +1,6 @@
+import {createRiver,inRiver} from './river';
+import {createStreetDrive} from './street-drive';
+import {createMinimap} from '../ui/minimap';
 import {createCityLife} from './city-life';
 import {createProfile} from './nerd-profile';
 import { createPlannedCity } from './planned-city';
@@ -88,6 +91,7 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
     plan: layout.cityPlan, scene, player, launch: playerController.launch, controls, hud, style, audio,
   });
   function placePlayer(point, facing = player.freestyle ? 0 : Math.PI) {
+    player.swimming=false;
     player.pos.fromArray(point);
     player.previous.copy(player.pos);
     player.vel.set(0, 0, 0);
@@ -126,7 +130,7 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
     layout, cast, controls, scene, camera, hud, audio, player, style, enemies: enemyController, placePlayer,
   });
 
-  const prologue = opening?.createPrologue({ layout, fx, guideTo: mission.guideTo, scene, camera, player, placePlayer, controls, physics,
+  const prologue = opening?.createPrologue({ cast, layout, fx, guideTo: mission.guideTo, scene, camera, player, placePlayer, controls, physics,
     enemies: enemyController, hud, audio, settings, onScene: onPrologueScene, onComplete: onPrologueComplete });
 
   const profile=createProfile(attractions,{getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value)});
@@ -134,6 +138,11 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
 
   const life=createCityLife({profile,wallet:attractions,scene,player,cast,placePlayer,physics,plan:layout.cityPlan,
     climbs:layout.climbs,controls,renderer,camera,view:cameraController.view,hud,mission,city,clock:cityClock,jobs,enemies:enemyController});
+
+  physics.streetProps(scene.userData.obstacles,scene.userData.shakeTree);
+  const river=createRiver(scene,physics,fx);
+  const drive=createStreetDrive({...context,scene,cast,city,life,playerController});
+  const radar=createMinimap({plan:layout.cityPlan,climbs:layout.climbs,player,life,enemies,jobs,mission,view:cameraController.view});
 
   function rememberPositions() {
     player.previous.copy(player.pos);
@@ -149,13 +158,14 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
     }
     if (defeated) {
       defeated = false;
+      drive.reset();
       life.reset();
       mission.defeat();
       audio.play('respawn');
       hud.message('PONTO DE RETORNO');
     }
     if (!prologue?.active) {
-      if(!life.venues.current)mission.step();
+      if(!life.venues.current&&!player.driving&&!player.swimming)mission.step();
       life.step(dt);
       jobs?.step(dt);
       if (hud.dialogActive) return;
@@ -168,9 +178,24 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
       feedback.freeze -= dt;
       return;
     }
-    if(life.work.driving)life.work.drive(dt);
-    else playerController.step(dt);
-    if (!prologue?.active && !life.work.driving && !life.venues.current) parkour.step(dt);
+    const outdoors=!prologue?.active&&!life.venues.current;
+    if(outdoors)river.step(dt,player);
+    const wet=outdoors&&!player.driving&&!life.work.driving&&inRiver(player.pos.x,player.pos.z)&&player.pos.y<.27&&player.vel.y<=0;
+    if(wet&&!player.swimming){
+      player.bob=0;player.bobRate=Math.max(-2,player.vel.y*.15);
+      player.st='free';player.lock=null;player.atk=null;playerController.clear();
+      player.vel.multiplyScalar(.23);player.vel.y=0;
+      fx.burst(player.pos.x,.24,player.pos.z,14,fx.SM2);audio.play('splash');
+    }
+    player.swimming=wet;
+    const riding=player.driving;
+    if(outdoors)drive.step(dt);
+    if(!riding){
+      if(wet)river.swim(dt,player,controls,cameraController.view.yaw);
+      else if(life.work.driving)life.work.drive(dt);
+      else playerController.step(dt);
+    }
+    if (outdoors && !riding && !wet && !life.work.driving) parkour.step(dt);
     enemyController.step(dt);
     physics.step();
   }
@@ -204,6 +229,14 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
       else if (shop) hud.interact(shop.name, controls.code('interact'), 'Comprar em', shop.style);
     }
     life.draw(now,dt,exploring);
+    if(exploring||player.driving||player.swimming){
+      if(player.swimming){
+        player.m.g.position.y+=player.bob-.78;
+        hud.interact('da água',controls.code('jump').replace('Space','Espaço'),'Sair');
+      }
+      drive.draw();
+    }
+    radar(now,active && !prologue?.cinematic && !life.venues.current,Boolean(prologue?.active));
     fx.update(dt);
     fx.dashEcho(dt, playing && player.st === 'dash' && settings.motion > 0.1);
     hud.update(player, style);
@@ -217,6 +250,7 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
         Number(player.parkourTime > 0 && Math.hypot(player.vel.x, player.vel.z) > 8),
       );
     }
+    audio.engine(active&&player.driving ? Math.hypot(player.vel.x,player.vel.z) : -1);
     audio.wind(active ? Math.hypot(player.vel.x, player.vel.z) : 0);
     feedback.glitch *= Math.exp(-6 * dt);
     period = followLight(!playing && presentation === 'tour' ? camera.position : player.pos, cityClock.seconds);
@@ -235,7 +269,6 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
   function resize() {
     renderer.resize(innerWidth, innerHeight);
     cameraController.resize(innerWidth, innerHeight);
-    sun.castShadow = settings.pixels || innerWidth <= 1700;
   }
 
   resize();
@@ -252,6 +285,7 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
     get cinematic() { return Boolean(prologue?.cinematic); },
     present(mode) {
       if (prologue?.active) prologue.stop();
+      drive.reset();
       life.reset();
       hud.wallet(null);
       phoneOpen = false;
@@ -263,6 +297,7 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
       presentation = 'hold';
       if (mode && prologue?.active) prologue.stop();
       if (mode) {
+        drive.reset();
         life.reset();
         defeated = false;
         player.freestyle = mode !== 'prologue';
@@ -288,14 +323,20 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
       phoneOpen = true;
       presentation = 'hold';
       playerController.clear();
+      audio.engine(-1);
       audio.focusMusic(false);
     },
     press(action) {
+      if(player.driving){if(action==='interact')drive.interact();return;}
+      if(player.swimming){
+        if(action==='jump'){player.vel.y=11;player.swimming=false;player.grounded=false;audio.play('jump');}
+        return;
+      }
       if (prologue?.escape) { prologue.press(action); return; }
       if (prologue?.running && action === 'interact') { playerController.interactClimb(); return; }
       if (prologue?.cinematic || (prologue?.active && action === 'interact')) return;
       if (action === 'interact') {
-        const handled = (!prologue?.active && life.interact()) || playerController.interactClimb() || (life.work.active<0 && jobs?.start()) || parkour.interact();
+        const handled = (!prologue?.active && (drive.interact() || life.interact())) || playerController.interactClimb() || (life.work.active<0 && jobs?.start()) || parkour.interact();
         const shop = !handled && attractions?.closest();
         if (shop) visitShop(shop);
         else if (!handled) mission.interact();

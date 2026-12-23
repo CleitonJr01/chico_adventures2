@@ -1,3 +1,4 @@
+import { cityPaint } from './city-pixels';
 import * as THREE from 'three';
 import { addCitySign } from './city-sign.js';
 
@@ -306,7 +307,39 @@ export function buildCityArchitecture(parent: THREE.Object3D, layout: { cityPlan
   group.name = 'Fachadas e coberturas';
   parent.add(group);
   const geometry = new THREE.BoxGeometry();
-  const material = new THREE.MeshStandardMaterial({ roughness: 0.88 });
+  const material = cityPaint('wall');
+  const projectTile = material.onBeforeCompile;
+  // Keep window glass in the facade batches. Pane thickness identifies the inset glass.
+  const sky=parent.userData.citySky;
+  if(sky)material.onBeforeCompile=(shader,renderer)=>{
+    projectTile.call(material,shader,renderer);
+    shader.uniforms.cityTop=sky.skyTop;
+    shader.uniforms.cityHorizon=sky.skyHorizon;
+    shader.uniforms.afterDark=sky.stars;
+    shader.vertexShader=('varying vec3 pane;\n'+shader.vertexShader).replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      vec3 extents=abs(instanceMatrix[0].xyz+instanceMatrix[2].xyz);
+      float windowId=fract(sin(dot(instanceMatrix[3].xyz,vec3(.631,8.447,3.181)))*417.91);
+      pane=vec3(floor(uv*24.)/24., abs(min(extents.x,extents.z)-.017)<.0001 ? windowId : -1.);
+    `);
+    shader.fragmentShader=('uniform vec3 cityTop,cityHorizon; uniform float afterDark; varying vec3 pane;\n'+shader.fragmentShader)
+      .replace('#include <opaque_fragment>',`
+        if(pane.z>=0.){
+          vec3 viewDir=normalize(vViewPosition);
+          vec3 bounced=transformDirectionByInverseViewMatrix(reflect(-viewDir,normal),viewMatrix);
+          float slope=pane.x-.47*pane.y;
+          float streak=(1.-smoothstep(0.,.02,abs(slope-.14)))+.44*(1.-smoothstep(.056,.068,abs(slope-.25)));
+          float fresnel=pow(1.-max(0.,dot(normal,viewDir)),3.);
+          vec3 skyColor=mix(cityHorizon,cityTop,smoothstep(-.2,.68,bounced.y));
+          outgoingLight=mix(outgoingLight*.58,skyColor,.24+.34*fresnel+.17*pane.y+.14*streak);
+          if(pane.z>.46) {
+            vec3 warm=mix(vec3(1.,.43,.14),vec3(1.,.86,.52),pane.z);
+            outgoingLight=mix(outgoingLight,warm*(.6+.45*pane.y),afterDark);
+          }
+        }
+        #include <opaque_fragment>
+      `);
+  };
   const sectors = new Map<string, { structure: BoxInstance[]; ornament: BoxInstance[] }>();
   for (const building of buildings) {
     const { x, z, w, d, h, style } = building;

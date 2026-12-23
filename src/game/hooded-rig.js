@@ -1,137 +1,97 @@
-import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Color } from 'three';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
 
-const outfits = {
-  pursuer: { hood: 0xb52a35, lining: 0x792232, scarf: 0xff8a3d, glove: 0xd9503c, eyes: 0xfff2a8 },
-  guard: { hood: 0x93522d, lining: 0x674129, scarf: 0xe1a651, glove: 0x9d6940, eyes: 0xffeac3 },
-  gunner: { hood: 0x3f678c, lining: 0x2a3f69, scarf: 0x70bded, glove: 0x4c82aa, eyes: 0xc8fbff },
+// All uniforms share the townspeople's proportions and 13-joint skeleton.
+const profiles = {
+  lia: { body:'adulta', shirt:0x178995, pants:0x29375c, hair:0x3c2240, skin:0xd58d57, trim:0xffc64e },
+  gunner: { body:'adulto', shirt:0x285182, pants:0x242443, hair:0x352335, skin:0xc97b4c, trim:0x53e4ff },
+  guard: { body:'adulto', shirt:0x784341, pants:0x352842, hair:0x422739, skin:0x99503c, trim:0xffb84d },
+  pursuer: { body:'adulto', shirt:0xaf2a4f, pants:0x392442, hair:0x602244, skin:0xf0a868, trim:0xff7964 },
 };
 
-export const hoodedKinds = Object.keys(outfits);
-
-export function createHoodedSource(kind) {
-  const outfit = outfits[kind];
-  const root = new THREE.Group();
-  root.name = kind;
-  const bones = [];
-
-  function joint(name, parent, x, y, z) {
-    const bone = new THREE.Bone();
-    bone.name = name;
-    bone.position.set(x, y, z);
-    bone.userData.index = bones.length;
-    bones.push(bone);
-    parent.add(bone);
-    return bone;
+export const uniformKinds=Object.keys(profiles);
+export function createUniformSource(actors,kind) {
+  const profile=profiles[kind];
+  const root=clone(actors.get(profile.body));
+  root.name=kind;
+  const mesh=root.getObjectByProperty('isSkinnedMesh',true);
+  mesh.name=kind+'_uniform';
+  mesh.geometry=mesh.geometry.clone();
+  const {position,color,skinIndex}=mesh.geometry.attributes;
+  const paint=new Color();
+  for(let i=0;i<position.count;i++){
+    const bone=skinIndex.getX(i), y=position.getY(i);
+    const red=color.getX(i),green=color.getY(i),blue=color.getZ(i);
+    const head=bone===2;
+    const skin=red>.5 && green>.25 && blue<.24;
+    let pigment;
+    if(skin) pigment=profile.skin;
+    else if(head){
+      if(red<.015 || position.getZ(i)>.148)continue;
+      pigment=profile.hair;
+    } else if(bone===0||bone>=7&&bone<=10) pigment=y<.093?0x261c37:profile.pants;
+    else pigment=profile.shirt;
+    paint.setHex(pigment);
+    color.setXYZ(i,paint.r,paint.g,paint.b);
   }
-
-  const hips = joint('hips', root, 0, 0.64, 0);
-  const torso = joint('torso', hips, 0, 0.08, 0);
-  const head = joint('head', torso, 0, 0.5, 0);
-  const sL = joint('sL', torso, 0.32, 0.38, 0);
-  const eL = joint('eL', sL, 0, -0.22, 0);
-  const sR = joint('sR', torso, -0.32, 0.38, 0);
-  const eR = joint('eR', sR, 0, -0.22, 0);
-  const hpL = joint('hpL', hips, 0.14, -0.05, 0);
-  const knL = joint('knL', hpL, 0, -0.2, 0);
-  const hpR = joint('hpR', hips, -0.14, -0.05, 0);
-  const knR = joint('knR', hpR, 0, -0.2, 0);
-  const handL = joint('hL', eL, 0, -0.28, 0);
-  const handR = joint('hR', eR, 0, -0.28, 0);
-  const tail = joint('tail', torso, 0, 0.48, -0.28);
-  root.updateMatrixWorld(true);
-
-  const cloth = [];
-  const glow = [];
-  const local = new THREE.Object3D();
-  const world = new THREE.Matrix4();
-  const color = new THREE.Color();
-
-  function piece(bone, geometry, hex, position, { rotation, scale, light = false } = {}) {
-    local.position.fromArray(position);
-    local.rotation.fromArray(rotation ?? [0, 0, 0]);
-    local.scale.fromArray(scale ?? [1, 1, 1]);
-    local.updateMatrix();
-    geometry.applyMatrix4(world.multiplyMatrices(bone.matrixWorld, local.matrix));
-
-    const count = geometry.attributes.position.count;
-    const indices = new Uint16Array(count * 4);
-    const weights = new Float32Array(count * 4);
-    const colors = new Float32Array(count * 3);
-    color.setHex(hex);
-    for (let i = 0; i < count; i++) {
-      indices[i * 4] = bone.userData.index;
-      weights[i * 4] = 1;
-      color.toArray(colors, i * 3);
-    }
-    geometry.setAttribute('skinIndex', new THREE.BufferAttribute(indices, 4));
-    geometry.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4));
-    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    (light ? glow : cloth).push(geometry);
-  }
-
-  const sphere = (radius, width = 7, height = 5) => new THREE.SphereGeometry(radius, width, height);
-  const cone = (radius, height, sides = 6, open = false) =>
-    new THREE.ConeGeometry(radius, height, sides, 1, open);
-  const cuff = (radius, length) => new THREE.CylinderGeometry(radius, radius, length, 6);
-  const coat = kind === 'guard' ? 0x28212b : 0x1c0f18;
-  const dark = 0x15101c;
-
-  // A máscara preta, o capuz afilado e o cachecol vêm da silhueta da arena original.
-  piece(hips, sphere(0.24), coat, [0, 0, 0], { scale: [1, 0.8, 0.9] });
-  piece(torso, sphere(0.3), coat, [0, 0.24, 0], { scale: [kind === 'guard' ? 1.19 : 1, 1.1, 0.9] });
-  piece(head, sphere(0.46, 8, 6), dark, [0, 0.42, 0]);
-  piece(head, new THREE.SphereGeometry(0.64, 7, 5, 0, Math.PI * 2, 0, 2.05), outfit.hood, [0, 0.5, -0.08], {
-    rotation: [-0.8, 0, 0],
-  });
-  piece(head, cone(0.42, 0.75), outfit.hood, [0, 1.25, -0.5], { rotation: [-0.5, 0, 0] });
-  piece(head, cone(0.2, 0.6, 5), outfit.hood, [0, 1.7, -0.85], { rotation: [-1.2, 0, 0] });
-  piece(head, new THREE.TorusGeometry(0.45, 0.037, 4, 9), outfit.lining, [0, 0.46, 0.26]);
-  for (const side of [-1, 1]) {
-    piece(head, cone(0.09, kind === 'guard' ? 0.42 : 0.34, 4), 0xffd9a0, [side * 0.55, 0.95, -0.1], {
-      rotation: [0, 0, -side * 0.7],
-    });
-    piece(head, sphere(0.1, 6, 4), outfit.eyes, [side * 0.17, 0.4, 0.43], {
-      scale: [1, kind === 'gunner' ? 0.82 : 1.5, 0.3],
-      light: true,
-    });
-  }
-  piece(torso, cone(0.44, 0.3, 6, true), outfit.scarf, [0, 0.5, 0], { rotation: [Math.PI, 0, 0] });
-  piece(torso, cone(0.2, 0.42, 3), outfit.scarf, [0, 0.3, 0.28], { rotation: [Math.PI + 0.35, 0, 0] });
-  piece(tail, cone(0.15, 0.55, 3), outfit.scarf, [0, 0, -0.28], { rotation: [-Math.PI / 2, 0, 0] });
-  for (const [shoulder, elbow, hand] of [
-    [sL, eL, handL],
-    [sR, eR, handR],
-  ]) {
-    piece(shoulder, new THREE.CylinderGeometry(0.065, 0.055, 0.22, 5), coat, [0, -0.11, 0]);
-    piece(elbow, new THREE.CylinderGeometry(0.065, 0.055, 0.2, 5), coat, [0, -0.1, 0]);
-    piece(elbow, cuff(kind === 'guard' ? 0.15 : 0.105, 0.11), outfit.lining, [0, -0.19, 0]);
-    piece(hand, sphere(0.2, 6, 4), outfit.glove, [0, -0.02, 0], { scale: [1, 0.9, 1] });
-  }
-  for (const [hip, knee] of [
-    [hpL, knL],
-    [hpR, knR],
-  ]) {
-    piece(hip, cuff(0.065, 0.2), coat, [0, -0.1, 0]);
-    piece(knee, cuff(0.055, 0.2), coat, [0, -0.1, 0]);
-    piece(knee, sphere(0.22, 6, 4), outfit.glove, [0, -0.26, 0.07], { scale: [1.05, 0.62, 1.45] });
-  }
-  if (kind === 'gunner') {
-    piece(handR, cuff(0.15, 0.15), outfit.lining, [0, 0.16, 0.055]);
-    piece(handR, sphere(0.07, 6, 4), outfit.eyes, [0, 0.16, 0.19], { light: true });
-  }
-
-  const surface = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    flatShading: true,
-    roughness: 0.96,
-    side: THREE.DoubleSide,
-  });
-  const lights = new THREE.MeshBasicMaterial({ vertexColors: true });
-  const geometry = mergeGeometries([mergeGeometries(cloth), mergeGeometries(glow)], true);
-  const mesh = new THREE.SkinnedMesh(geometry, [surface, lights]);
-  mesh.name = `${kind}_hooded`;
-  root.add(mesh);
-  mesh.bind(new THREE.Skeleton(bones));
   return root;
+}
+
+// Rigid pieces are merged into the skin by finishCharacter; no per-NPC accessory draws.
+export function dressUniform(kind,{band,plaque,gem}) {
+  const {trim,shirt}=profiles[kind];
+  const ink=0x201831;
+  const police=kind==='lia';
+  for(const s of [-1,1]){
+    const left=s>0;
+    band(left?8:10,ink,s*.105,.012,.03,.074,.019,.097);
+    band(left?4:6,ink,s*.197,.437,.009,.044,.045,.05,s*.28);
+    band(left?4:6,trim,s*.194,.452,.008,.045,.011,.051,s*.28);
+    plaque(left?3:5,trim,s*.157,.536,.05,.066,.018,.02,s*.26);
+    gem(2,0xfff4ee,s*.054-.004,.791,.152,.006,.008,.003);
+  }
+  band(0,ink,0,.363,0,.127,.041,.093);
+  plaque(0,trim,0,.365,.094,.045,.025,.007);
+  gem(2,0x652837,0,.691,.136,.024,.005,.004);
+  if(police){
+    band(2,shirt,0,.922,-.009,.177,.098,.149);
+    band(2,ink,0,.88,-.009,.18,.028,.153);
+    band(2,0x2a4057,0,.869,.127,.148,.018,.089);
+    plaque(2,trim,0,.92,.145,.043,.043,.017,Math.PI/4);
+    for(const s of [-1,1]){
+      gem(2,trim,s*.169,.704,.04,.012,.017,.009);
+      plaque(1,ink,s*.059,.481,.088,.024,.202,.024,-s*.16);
+    }
+    plaque(1,trim,.062,.517,.104,.03,.03,.01,Math.PI/4);
+    plaque(0,0x614150,-.076,.349,.084,.078,.074,.054);
+    plaque(0,0xd98b55,-.076,.36,.115,.076,.018,.009);
+    return;
+  }
+  // A numbered chest plate, experiment collar and temple implant link the three variants.
+  band(1,ink,0,.594,.01,.098,.039,.085);
+  band(1,trim,0,.598,.01,.101,.012,.088);
+  for(const side of [-1,1]){
+    plaque(1,ink,0,.48,.086*side,.19,.126,.032);
+    plaque(1,shirt,0,.44,.104*side,.165,.014,.007);
+    for(const offset of [-.054,0]){
+      plaque(1,trim,offset*side,.493,.106*side,.039,.055,.006);
+      plaque(1,ink,offset*side,.493,.111*side,.017,.033,.006);
+    }
+    plaque(1,trim,.054*side,.515,.106*side,.039,.012,.006);
+    plaque(1,trim,.057*side,.49,.106*side,.012,.05,.006,-side*.31);
+  }
+  plaque(2,ink,-.156,.793,.035,.046,.092,.083);
+  for(let j=0;j<3;j++)plaque(2,trim,-.181,.766+j*.022,.038,.008,.012,.05);
+  for(const s of [-1,1])plaque(2,ink,.054*s,.822,.153,.055,.013,.01,s*.33);
+  if(kind==='gunner'){
+    plaque(2,ink,-.058,.777,.156,.093,.06,.016);
+    plaque(2,trim,-.06,.777,.167,.062,.019,.008);
+  }else if(kind==='guard'){
+    for(const side of [-1,1])gem(side>0?3:5,ink,.155*side,.573,0,.091,.061,.084);
+    band(2,shirt,0,.92,-.01,.178,.122,.158);
+    band(2,ink,0,.867,-.01,.182,.037,.161);
+  }else{
+    band(2,shirt,0,.867,.004,.18,.048,.158);
+    band(2,trim,0,.867,.004,.182,.014,.16);
+  }
 }

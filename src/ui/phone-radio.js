@@ -1,15 +1,15 @@
 import { q1 } from './dom';
-import tape01 from '../assets/sound/radio/fita-01.ogg?url';
-import tape02 from '../assets/sound/radio/macaco-do-renato.ogg?url';
-import tape03 from '../assets/sound/radio/fita-03.ogg?url';
-import tape04 from '../assets/sound/radio/fita-04.ogg?url';
+const songs = import.meta.glob('../assets/sound/radio/*.ogg',{eager:true,query:'?url',import:'default'});
+const stationTracks = Object.entries({aurora:'Aurora no Centro',brisa:'Brisa do Cacau',cais:'Luzes do Cais',lua:'Lua de Itabuna'})
+  .map(([id,name])=>({name,src:songs[`../assets/sound/radio/${id}.ogg`]}));
 
-const stationTracks = [
-  { name: 'Fita 01', src: tape01 },
-  { name: 'Macaco do Renato (Versão JP Jack)', src: tape02 },
-  { name: 'Fita 03', src: tape03 },
-  { name: 'Fita 04', src: tape04 },
-];
+const chicoFiles = import.meta.glob('../assets/sound/chiconerd/*.ogg', {
+  eager: true, query: '?url', import: 'default',
+});
+const chicoTracks = [
+  'Faixa 01', 'Faixa 02', 'Macaco do Renato (Versão JP Jack)',
+  'Faixa 04', 'softpower', 'Faixa 06',
+].map((name, i) => ({ name, src: chicoFiles[`../assets/sound/chiconerd/faixa-0${i+1}.ogg`] }));
 
 function library() {
   return new Promise((resolve, reject) => {
@@ -29,10 +29,13 @@ export function createPhoneRadio(audio, status) {
   const previous = q1('#radio-previous');
   const toggle = q1('#radio-toggle');
   const next = q1('#radio-next');
-  const files = [...stationTracks];
+  let station = stationTracks;
+  const files = [...station];
   let active = -1;
   let url;
   let database;
+  let playRequest = 0;
+  let manuallyPaused = false;
   const label = (file) => file.src ? file.name : file.name.replace(/\.[^.]+$/, '');
   const isSupported = (file) => file.type.startsWith('audio/') ||
     /\.(aac|flac|m4a|mp3|oga|ogg|opus|wav)$/i.test(file.name);
@@ -42,7 +45,7 @@ export function createPhoneRadio(audio, status) {
 
   function updatePlayer() {
     const playing = !player.paused && !player.ended && !player.error;
-    audio.radioPlaying(playing);
+    audio.radioPlaying(playing, manuallyPaused);
     toggle.textContent = playing ? 'Ⅱ' : '▶';
     toggle.setAttribute('aria-label', playing ? 'Pausar' : 'Reproduzir');
     title.textContent = active >= 0 ? label(files[active]) : 'Nenhuma faixa selecionada';
@@ -66,20 +69,25 @@ export function createPhoneRadio(audio, status) {
   }
 
   function play() {
+    const request = ++playRequest;
     try {
       if (!audio.connectRadio(player)) {
         status('O navegador não conseguiu iniciar o áudio.');
         return;
       }
+      audio.radioPlaying(true);
       player.play().catch((error) => {
+        if (request !== playRequest) return;
+        audio.radioPlaying(false);
         if (error.name !== 'AbortError') status('Esta faixa não pôde ser reproduzida.');
       });
     } catch {
+      audio.radioPlaying(false);
       status('O navegador não conseguiu iniciar o áudio.');
     }
   }
 
-  function select(index, playNow = true) {
+  function select(index, playNow = !manuallyPaused) {
     if (!files.length) return;
     const target = (index + files.length) % files.length;
     if (active !== target) {
@@ -109,6 +117,17 @@ export function createPhoneRadio(audio, status) {
   showTracks();
   select(0, false);
   const ready = load().catch(() => {});
+
+  // One player owns both playlists. Keep browser imports after the built-in tracks.
+  audio.registerStation(enabled => {
+    stop();
+    const nextStation = enabled ? chicoTracks : stationTracks;
+    files.splice(0, station.length, ...nextStation);
+    station = nextStation;
+    active = -1;
+    showTracks();
+    select(0, enabled && !manuallyPaused);
+  });
 
   fileInput.addEventListener('change', async () => {
     const selected = [...fileInput.files];
@@ -143,18 +162,33 @@ export function createPhoneRadio(audio, status) {
   previous.addEventListener('click', () => select(active - 1));
   next.addEventListener('click', () => select(active + 1));
   toggle.addEventListener('click', () => {
-    if (active < 0) select(0);
-    else if (player.paused) play();
-    else player.pause();
+    if (player.paused) {
+      manuallyPaused = false;
+      if (active < 0) select(0);
+      else play();
+    } else {
+      manuallyPaused = true;
+      stop();
+    }
   });
-  for (const event of ['playing', 'pause', 'emptied']) player.addEventListener(event, updatePlayer);
+  player.addEventListener('playing', updatePlayer);
+  player.addEventListener('pause', () => {
+    // The browser fires pause before ended. Keep the radio channel through auto-advance.
+    if (!player.ended || files.length < 2) updatePlayer();
+  });
   player.addEventListener('ended', () => {
-    if (files.length > 1) select(active + 1);
+    if (station === chicoTracks && active === station.length - 1) select(0);
+    else if (files.length > 1) select(active + 1);
     else updatePlayer();
   });
   player.addEventListener('error', () => {
     updatePlayer();
     if (active >= 0) status('Esta faixa não pôde ser carregada.');
   });
-  return { stop() { player.pause(); audio.radioPlaying(false); } };
+  function stop() {
+    playRequest++;
+    player.pause();
+    updatePlayer();
+  }
+  return { stop };
 }

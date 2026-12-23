@@ -1,0 +1,9 @@
+# Revisões de áudio
+
+1. A revisão das partituras levou a mudanças nos acordes, nos filtros de graves e nas viradas. A bateria passou a usar o nível médio das partes ativas. Os mestres musicais têm alvo de −17 LUFS antes dos controles de volume.
+2. O teste de repetição indicou descontinuidades na emenda. A exportação suaviza os primeiros e últimos 2 ms sem alterar o número de amostras. As vinhetas têm o silêncio final encurtado.
+3. O banco de efeitos recebeu ajustes de nível na finalização e no tráfego. As buzinas ficam ao fundo para não disputar a atenção com os alertas. As variações consecutivas de um evento são diferentes quando há mais de uma opção.
+4. A versão Grafite troca a seção rítmica das oito músicas. Cada uma tem um riff de metais, uma linha de baixo e um padrão de bumbo próprios. As batidas combinam bateria acústica amostrada com a bateria eletrônica da music-production. As vinhetas e os efeitos de ação foram preservados.
+5. Efeitos Grafite. Passadas e agarradas usam ataques de borracha, madeira e metal. O chocalho da lata marca saltos, o spray acompanha o dash e o scratch diferencia a esquiva perfeita. O impacto combina um grave descendente com estalos curtos. Cabos e corrimãos mudam de tom conforme o material e a velocidade. São 51 sons e 176 arquivos antes do empacotamento.
+6. A rádio agora assume o canal musical antes de iniciar a reprodução. A trilha adaptativa e as vinhetas ficam silenciosas enquanto ela toca. Ao pausar a rádio, o canal musical permanece em silêncio até pressionar Play novamente, mesmo ao fechar o celular ou selecionar outra faixa. O teste no Brave incluiu mudança de faixa, avanço automático e pausa.
+7. Abrir o celular mantém a reprodução e a posição da rádio. A pausa manual continua valendo até Play. Removido o som contínuo de água e vento da cidade.

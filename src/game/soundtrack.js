@@ -1,16 +1,15 @@
-import foundryAmbience from '../assets/sound/ambi-fundicao.ogg?url';
-const scoreFiles = import.meta.glob('../assets/sound/score/{sinal,sinal-energia,menu,chefes,sirene,queda,segredo,vitoria}.ogg', {
+const scoreFiles = import.meta.glob('../assets/sound/score/*.ogg', {
   eager: true,
   query: '?url',
   import: 'default',
 });
 const scoreUrl = (name) => scoreFiles[`../assets/sound/score/${name}.ogg`];
-const soundscapes = { sinal: foundryAmbience };
 const clips = { win: 'vitoria', loss: 'queda', secret: 'segredo' };
 const streetBosses = ['chefes', 'sirene'];
-const cacheSize = 8;
+const cacheSize = 6;
+const bars = { menu: 24, sinal: 48, chefes: 32, sirene: 32 };
 
-export function createSoundtrack(context, output, ambienceOutput, cueOutput = output) {
+export function createSoundtrack(context, output, cueOutput = output) {
   let current = 'menu';
   let action = 0;
   let style = 0;
@@ -21,7 +20,6 @@ export function createSoundtrack(context, output, ambienceOutput, cueOutput = ou
   let requested;
   let running;
   const decoded = new Map();
-  const roomGains = new Map();
   const rotation = new Map();
   const positions = new Map();
 
@@ -71,18 +69,10 @@ export function createSoundtrack(context, output, ambienceOutput, cueOutput = ou
     lane.gain.gain.setTargetAtTime(level, origin, fade);
   }
 
-  function mixAmbience() {
-    const room = current;
-    const gain = !focused || action === 2 ? 0.36 : action === 1 ? 0.56 : 0.78;
-    for (const [name, channel] of roomGains) {
-      setLevel(channel, name === room ? gain : 0, context.currentTime, 0.55);
-    }
-  }
-
   function layerGain() {
     if (current === 'menu' || !focused) return 0;
-    const combat = action === 2 ? 0.5 : action === 1 ? 0.31 : 0;
-    return Math.min(0.67, combat + style * 0.045 + motion * 0.22);
+    const combat = action === 2 ? 0.78 : action === 1 ? 0.54 : 0;
+    return Math.min(1, combat + style * 0.065 + motion * 0.33);
   }
 
   function playlist() {
@@ -108,13 +98,22 @@ export function createSoundtrack(context, output, ambienceOutput, cueOutput = ou
   }
 
   function switchMusic(change, tracks) {
-    const origin = context.currentTime + 0.03;
+    let origin = context.currentTime + 0.03;
+    // Enter a boss theme on the next beat. A rotation between bosses uses the bar line.
+    if (running && change.group.startsWith('boss:')) {
+      const beat = running.duration / (4 * bars[running.name]);
+      const grid = change.group === running.group ? beat * 4 : beat;
+      const position = running.offset + origin - running.origin;
+      origin += Math.ceil(position / grid) * grid - position;
+    }
     const available = tracks.filter(Boolean);
     const duration = Math.min(...available.map((clip) => clip.duration));
     if (running) {
       const elapsed = Math.max(0, origin - running.origin);
       positions.set(running.key, (running.offset + elapsed) % running.duration);
       for (const lane of running.lanes) {
+        lane.gain.gain.cancelScheduledValues(context.currentTime);
+        lane.level = undefined;
         setLevel(lane, 0, origin, 0.22);
         lane.player.stop(origin + 1.18);
       }
@@ -144,14 +143,14 @@ export function createSoundtrack(context, output, ambienceOutput, cueOutput = ou
     if (!started) return;
     const now = context.currentTime;
     nextCheck = now + 0.35;
-    mixAmbience();
-    mixMusic(now);
+    mixMusic(Math.max(now, running?.origin ?? now));
     const { group, tracks } = playlist();
     const slot = playlistSlot(group, tracks, now);
     const name = tracks[slot];
+    if (!scoreUrl(name)) return;
     const key = `${group}/${name}`;
     if (key === requested?.key) return;
-    const change = { key, group, slot };
+    const change = { key, group, slot, name };
     requested = change;
     if (running?.key === key) return;
     prepare(name)
@@ -169,25 +168,27 @@ export function createSoundtrack(context, output, ambienceOutput, cueOutput = ou
     started = true;
     update();
     preloadBoss();
-    for (const [name, url] of Object.entries(soundscapes)) {
-      buffer(url)
-        .then((clip) => {
-          roomGains.set(name, loop(clip, ambienceOutput, context.currentTime));
-          mixAmbience();
-        })
-        .catch((error) => console.warn('Ambiência indisponível em ' + name, error));
-    }
   }
 
   function preloadBoss() {
     if (!started || current === 'menu') return;
     const stage = current;
     const slot = rotation.get(`boss:${stage}`) ?? 0;
+    if (!scoreUrl(streetBosses[slot])) return;
     prepare(streetBosses[slot]).catch(() => {});
   }
 
   return {
     start,
+    stop() {
+      started = false;
+      requested = undefined;
+      if (!running) return;
+      const elapsed = Math.max(0, context.currentTime - running.origin);
+      positions.set(running.key, (running.offset + elapsed) % running.duration);
+      for (const lane of running.lanes) lane.player.stop();
+      running = undefined;
+    },
     mode(value) {
       current = value;
       action = style = motion = 0;

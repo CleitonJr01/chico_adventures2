@@ -438,12 +438,24 @@ test('passo lateral tem janela curta, prêmio único e limite de uso no ar', () 
   assert.equal(player.st, 'free');
 });
 
+test('o modo ChicoNerd é opcional e fica salvo no navegador', () => {
+  localStorage.removeItem('chico.settings.v2');
+  const settings = createSettings();
+  assert.equal(settings.values.chicoNerd, false);
+  settings.values.chicoNerd = true;
+  settings.save();
+  assert.equal(createSettings().values.chicoNerd, true);
+  localStorage.removeItem('chico.settings.v2');
+});
+
 test('o padrão visual antigo é atualizado, com opção de manter preferências retrô personalizadas', () => {
   localStorage.removeItem('chico.settings.v2');
   localStorage.setItem('chico.settings.v1', JSON.stringify({ crt: 0.28, pixels: true, palette: false, hints: false }));
   const settings = createSettings();
-  assert.equal(settings.values.crt, 1);
+  assert.equal(settings.values.crt, 0);
   assert.equal(settings.values.palette, true);
+  assert.equal(settings.values.pixels, true);
+  assert.equal(settings.values.rays, true);
   assert.equal(settings.values.hints, false);
   localStorage.setItem('chico.settings.v1', JSON.stringify({ crt: 0.55, pixels: false, palette: true }));
   assert.equal(createSettings().values.crt, 0.55);
@@ -479,7 +491,7 @@ test('o duelo do prólogo tem espaço no interior da casa e Levi conserva a pró
   assert.ok(Math.abs(duelStart[2] - leviStart.z) >= 3);
   assert.ok(!cityChapter.layout.platforms.some((p) => (p.base ?? 0) < 3 &&
     Math.abs(house.x - p.x) < p.w / 2 + 5.8 && Math.abs(house.z - p.z) < p.d / 2 + 4.55));
-  assert.deepEqual(bossPatterns.levi, [['crush', 'wave']]);
+  assert.deepEqual(bossPatterns.levi, [['crush', 'wave'], ['dash', 'wave', 'crush'], ['volley', 'dash', 'wave', 'crush']]);
   const bytes = await readFile(new URL('../src/assets/levi-feras-low-poly.glb', import.meta.url));
   const { scene } = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
   const root = bindLevi(scene.getObjectByProperty('isMesh', true));
@@ -898,6 +910,56 @@ test('escadas chegam a lajes sólidas e lagostas têm espaço para serem coletad
   }
 });
 
+test('o novo GLB do ChicoNerd articula botas, óculos e mochila nos próprios ossos', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const bytes = await readFile(new URL('../src/assets/chiconerd-low-poly.glb', import.meta.url));
+  const glb = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  const { scene } = await new GLTFLoader().parseAsync(glb, '');
+  const root = scene.getObjectByName('chico');
+  const mesh = root.getObjectByProperty('isSkinnedMesh', true);
+  const { geometry } = mesh;
+  const position = geometry.getAttribute('position');
+  const weights = geometry.getAttribute('skinWeight');
+  const rest = new Vector3();
+  const posed = new Vector3();
+  assert.equal(mesh.skeleton.bones.length, 13);
+  root.updateMatrixWorld(true);
+  for (let vertex = 0; vertex < position.count; vertex++) {
+    const total = weights.getX(vertex) + weights.getY(vertex) + weights.getZ(vertex) + weights.getW(vertex);
+    assert.ok(Math.abs(total - 1) < 1e-6);
+    mesh.getVertexPosition(vertex, posed);
+    assert.ok(rest.fromBufferAttribute(position, vertex).distanceTo(posed) < 1e-6);
+  }
+
+  const joint = geometry.getAttribute('skinIndex');
+  const findVertex = (bone, at) => {
+    const boneIndex = mesh.skeleton.bones.findIndex(({name}) => name === bone);
+    for (let i = 0; i < position.count; i++)
+      if (joint.getX(i) === boneIndex && at(i)) return i;
+    assert.fail('Detalhe ausente no osso ' + bone);
+  };
+  const leftBoot = findVertex('knL', i => position.getY(i) < .04 && position.getZ(i) > .11);
+  const rightBoot = findVertex('knR', i => position.getY(i) < .04 && position.getZ(i) > .11);
+  const rightLens = findVertex('head', i => position.getZ(i) > .20 && position.getX(i) < -.055);
+  const backpack = findVertex('torso', i => position.getZ(i) < -.19);
+  root.getObjectByName('knL').rotation.x = 1.1;
+  root.getObjectByName('eR').rotation.x = -.8;
+  root.updateMatrixWorld(true);
+  mesh.getVertexPosition(leftBoot, posed);
+  assert.ok(rest.fromBufferAttribute(position, leftBoot).distanceTo(posed) > .08);
+  for (const stationary of [rightBoot, rightLens]) {
+    mesh.getVertexPosition(stationary, posed);
+    assert.ok(rest.fromBufferAttribute(position, stationary).distanceTo(posed) < 1e-6);
+  }
+  root.getObjectByName('head').rotation.y = .48;
+  root.updateMatrixWorld(true);
+  mesh.getVertexPosition(rightLens, posed);
+  assert.ok(rest.fromBufferAttribute(position, rightLens).distanceTo(posed) > .04);
+  mesh.getVertexPosition(backpack, posed);
+  assert.ok(rest.fromBufferAttribute(position, backpack).distanceTo(posed) < 1e-6);
+});
+
 test('entregas usam sacadas sólidas, lajes e trajetórias distintas', async () => {
   const { deliveryRoutes,trajectory,payout } = await vite.ssrLoadModule('/src/game/deliveries.js');
   const { layout } = cityChapter;
@@ -924,7 +986,7 @@ test('os dois plantões rejeitam impactos na parede, pagam uma vez e encerram no
   const { createDeliveries,deliveryRoutes }=await vite.ssrLoadModule('/src/game/deliveries.js');
   const plan=cityChapter.layout.cityPlan;
   const player={m:{},pos:new Vector3(),yaw:0,st:'free'};
-  const payments=[],results=[];
+  const payments=[],results=[],cues=[];
   let blocked=true;
   const previous=globalThis.document;
   globalThis.document={createElement:()=>({getContext:()=>({
@@ -932,7 +994,7 @@ test('os dois plantões rejeitam impactos na parede, pagam uma vez e encerram no
   })})};
   try {
     const jobs=createDeliveries({scene:new Scene(),plan,player,controls:{clear(){}},
-      physics:{unobstructed:()=>!blocked},audio:{play(){}},fx:{burst(){}},
+      physics:{unobstructed:()=>!blocked},audio:{play(){},cue:name=>cues.push(name)},fx:{burst(){}},
       hud:{dialog:lines=>results.push(lines[0]),message(){}},wallet:{pay:n=>payments.push(n)}});
     function shoot([x,y,z]) {
       player.pos.set(x,y-1.22,z-2);
@@ -955,6 +1017,7 @@ test('os dois plantões rejeitam impactos na parede, pagam uma vez e encerram no
       assert.equal(payments.at(-1),0);
     }
     assert.equal(payments.length,4);
+    assert.deepEqual(cues,['win','loss','win','loss']);
   } finally {
     if(previous===undefined) delete globalThis.document;
     else globalThis.document=previous;

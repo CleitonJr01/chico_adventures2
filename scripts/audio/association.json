@@ -1,0 +1,39 @@
+{
+  "source": "draw",
+  "seed": 3703330145,
+  "count": 12,
+  "list_words": 1000,
+  "list_sha256": "775bc710dc88fe8e1626a75c6ea4fdc48420e6cfc9f3dd1bfa740e9af2caa727",
+  "words": [
+    "peacock",
+    "whirr",
+    "panda",
+    "prance",
+    "bazaar",
+    "clamp",
+    "wipe",
+    "ladybug",
+    "babble",
+    "hiccup",
+    "tumble",
+    "whale"
+  ],
+  "whole": "Na feira, um pavão e um panda dançam ao zunido de uma antena. A presilha solta, a joaninha escorrega, um soluço corta o burburinho e tudo cai no rio ao canto da baleia.",
+  "gives": [
+    {
+      "level": "rhythm",
+      "what": "Soluço nas síncopes",
+      "where": "baixo"
+    },
+    {
+      "level": "melody",
+      "what": "Dança em saltos curtos",
+      "where": "radio"
+    },
+    {
+      "level": "mix",
+      "what": "Reflexos da antena",
+      "where": "delay do tema"
+    }
+  ]
+}

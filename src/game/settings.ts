@@ -11,6 +11,7 @@ export function createSettings() {
     shake: 0.65,
     recenter: false,
     vibration: true,
+    chicoNerd: false,
     population: 1,
     hints: true,
     adaptive: true,
@@ -18,7 +19,11 @@ export function createSettings() {
   try {
     const current = localStorage.getItem(KEY);
     const saved = JSON.parse(current ?? localStorage.getItem(LEGACY_KEY) ?? '{}') ?? {};
-    if (current === null && saved.crt === 0.28 && saved.pixels === true && saved.palette === false) {
+    const previousHD = saved.pixelArtVersion === undefined && saved.rays === true &&
+      saved.crt === 0 && saved.pixels === false && saved.palette === false;
+    if (previousHD || (saved.rays === undefined && saved.pixels === true &&
+        ((saved.crt === 1 && saved.palette === true) ||
+         (current === null && saved.crt === 0.28 && saved.palette === false)))) {
       // The previous default was persisted whenever any other option changed.
       Object.assign(saved, retroDefaults);
     }
@@ -29,7 +34,7 @@ export function createSettings() {
         values[key] = Math.max(low, Math.min(high, value));
       }
     }
-    for (const key of ['pixels', 'palette', 'hints', 'adaptive', 'recenter', 'vibration'] as const) {
+    for (const key of ['rays', 'pixels', 'palette', 'hints', 'adaptive', 'recenter', 'vibration', 'chicoNerd'] as const) {
       if (typeof saved[key] === 'boolean') values[key] = saved[key];
     }
   } catch {
@@ -39,7 +44,7 @@ export function createSettings() {
     values,
     save() {
       try {
-        localStorage.setItem(KEY, JSON.stringify(values));
+        localStorage.setItem(KEY, JSON.stringify({...values,pixelArtVersion:1}));
       } catch {
         /* Preferências da sessão. */
       }

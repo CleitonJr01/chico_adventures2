@@ -2,6 +2,11 @@ import {
   LinearSRGBColorSpace,
   Mesh,
   NearestFilter,
+  LinearFilter,
+  DepthTexture,
+  Vector3,
+  Matrix4,
+  type DirectionalLight,
   OrthographicCamera,
   PCFShadowMap,
   PlaneGeometry,
@@ -42,7 +47,8 @@ export class RetroRenderer {
   }
 
   private readonly target = new WebGLRenderTarget(2, 2, {
-    minFilter: NearestFilter,
+    depthTexture: new DepthTexture(2, 2),
+    minFilter: LinearFilter,
     magFilter: NearestFilter,
     colorSpace: LinearSRGBColorSpace,
     stencilBuffer: false,
@@ -51,6 +57,14 @@ export class RetroRenderer {
   private readonly camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly uniforms = {
     t: { value: this.target.texture as Texture },
+    depthMap: { value: this.target.depthTexture },
+    projection: { value: new Matrix4() },
+    lightRay: { value: new Vector3() },
+    rayPower: { value: 0 },
+    nativeImage: { value: true },
+    cameraUp: { value: new Vector3() },
+    eyeHeight: { value: 0 },
+    wetness: { value: 0 },
     res: { value: new Vector2() },
     time: { value: 0 },
     crt: { value: 1 },
@@ -80,11 +94,19 @@ export class RetroRenderer {
   resize(width: number, height: number) {
     this.width = Math.max(width, 2);
     this.height = Math.max(height, 2);
-    this.webgl.setPixelRatio(this.renderScale);
-    this.webgl.setSize(this.width, this.height, false);
+
     const cappedHeight = this.options.pixels ? Math.min(this.height, RETRO_HEIGHT) : this.height;
     const targetHeight = Math.max(2, Math.round(cappedHeight * this.renderScale));
     const targetWidth = Math.max(2, Math.round((targetHeight * this.width) / this.height));
+    // The final pass must shade each pixel once. CSS scales the finished grid.
+    const tube = this.options.crt > .001;
+    this.webgl.setSize(tube?Math.round(this.width*this.renderScale):targetWidth,
+      tube?Math.round(this.height*this.renderScale):targetHeight,false);
+    const filter = this.options.pixels ? NearestFilter : LinearFilter;
+    if(this.target.texture.magFilter!==filter) {
+      this.target.texture.magFilter = this.target.texture.minFilter = filter;
+      this.target.dispose();
+    }
     this.target.setSize(targetWidth, targetHeight);
     this.uniforms.res.value.set(targetWidth, targetHeight);
   }
@@ -112,7 +134,20 @@ export class RetroRenderer {
   render(scene: Scene, camera: PerspectiveCamera, now: number, kick: number) {
     this.adjustResolution(now);
     this.webgl.shadowMap.enabled = !this.lowQuality;
-    if (!this.options.pixels && this.options.crt <= 0.001 && !this.options.palette) {
+    const sun = scene.children.find(light => light.name === 'ItabunaSun') as DirectionalLight | undefined;
+    const trace = sun && this.options.rays && !this.lowQuality;
+    this.uniforms.rayPower.value = 0;
+    this.uniforms.nativeImage.value = !this.options.pixels;
+    this.uniforms.projection.value.copy(camera.projectionMatrix);
+    if (trace) {
+      camera.updateMatrixWorld();
+      this.uniforms.cameraUp.value.set(0,1,0).transformDirection(camera.matrixWorldInverse);
+      this.uniforms.eyeHeight.value=camera.position.y;
+      this.uniforms.wetness.value=scene.userData.wetness??0;
+      this.uniforms.lightRay.value.subVectors(sun.position, sun.target.position).transformDirection(camera.matrixWorldInverse);
+      this.uniforms.rayPower.value = Math.min(1, sun.intensity * .45);
+    }
+    if (this.lowQuality && !this.options.pixels && this.options.crt <= 0.001 && !this.options.palette) {
       this.webgl.render(scene, camera);
       return;
     }

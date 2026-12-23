@@ -1,3 +1,4 @@
+import { cityPaint } from './city-pixels';
 import { districts } from './neighborhoods';
 import * as THREE from 'three';
 import { addCitySign } from './city-sign';
@@ -6,38 +7,30 @@ import type { ClimbRoute } from './signal-hub';
 
 export function buildPublicSpace(scene: THREE.Scene, plan: CityPlan,
   climbs: readonly ClimbRoute[], lamps: THREE.Vector3[], glowing: THREE.MeshStandardMaterial[]) {
+  const obstacles: number[][] = [];
+  scene.userData.obstacles = obstacles;
   const group = new THREE.Group();
   group.name = 'Itabuna · ruas, passeios e praças';
   scene.add(group);
   const blockMesh = new THREE.BoxGeometry(1, 1, 1);
   const cylinder = new THREE.CylinderGeometry(.5, .5, 1, 10);
   const canopy = new THREE.IcosahedronGeometry(.7, 1);
-  const foliage = new THREE.IcosahedronGeometry(.72, 0);
-  const paint = new THREE.MeshStandardMaterial({ roughness: .98 });
-  paint.onBeforeCompile = (shader) => {
-    shader.vertexShader = ('varying vec3 citySurface;\n' + shader.vertexShader).replace('#include <begin_vertex>', `
-      #include <begin_vertex>
-      vec4 cityLocal = vec4(transformed, 1.0);
-      #ifdef USE_INSTANCING
-        cityLocal = instanceMatrix * cityLocal;
-      #endif
-      citySurface = (modelMatrix * cityLocal).xyz;
-    `);
-    shader.fragmentShader = ('varying vec3 citySurface;\n' + shader.fragmentShader).replace('#include <color_fragment>', `
-      #include <color_fragment>
-      vec2 cell = floor((citySurface.xz + citySurface.y * vec2(.35,.61)) * 17.);
-      float grain = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
-      float contrast = 1. - smoothstep(.6, 1.9, length(fwidth(citySurface.xz)) * 17.);
-      diffuseColor.rgb *= 1. + (grain - .5) * .11 * contrast;
-    `);
-  };
-  paint.customProgramCacheKey = () => 'itabuna-paving';
-  const leaf = new THREE.MeshStandardMaterial({ roughness: .95, flatShading: true });
+  const foliage = new THREE.IcosahedronGeometry(.72, 1);
+  const paint = cityPaint('street');
+  const leaf = new THREE.MeshStandardMaterial({ roughness: .81 });
   const wind = {value:0};
+  const shake = {value:new THREE.Vector3(0,0,-20)};
+  scene.userData.shakeTree=(x:number,z:number)=>{
+    shake.value.set(x,z,performance.now()*.0016);
+  };
   leaf.onBeforeCompile = shader => {
     shader.uniforms.wind = wind;
-    shader.vertexShader = 'uniform float wind;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+    shader.uniforms.shake=shake;
+    shader.vertexShader = 'uniform vec3 shake; uniform float wind;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
+      float age=max(0.,wind-shake.z);
+      float impulse=1.-smoothstep(1.,2.,distance(instanceMatrix[3].xz,shake.xy));
+      transformed.xz+=impulse*exp(-3.8*age)*vec2(.24*sin(20.*age),.12*sin(26.*age));
       transformed.x += .037*sin(wind+instanceMatrix[3].x+position.y)*max(0.,position.y+.5);
     `);
   };
@@ -96,8 +89,8 @@ export function buildPublicSpace(scene: THREE.Scene, plan: CityPlan,
       east ? length : width, depth, east ? width : length);
   }
 
-  const asphalt = 0x51575c;
-  const avenueAsphalt = 0x555a5d;
+  const asphalt = 0x48435f;
+  const avenueAsphalt = 0x534f69;
   const stripe = 0xeee8d6;
   for (const street of plan.streets) {
     const crossing = street.axis === 'x' ? zStreets : xStreets;
@@ -121,12 +114,12 @@ export function buildPublicSpace(scene: THREE.Scene, plan: CityPlan,
       const start = a.at + a.width / 2, end = b.at - b.width / 2;
       slab(street, roadColor, start, end, 0, street.width, .012);
       for (const side of [-1, 1]) {
-        slab(street, 0x646767, start, end, side * (street.width / 2 - .25), .50, .014);
+        slab(street, 0x625e76, start, end, side * (street.width / 2 - .25), .50, .014);
         if (street.width > 8) slab(street, 0xcbc7b6, start + 4.5, end - 4.5,
           side * (street.width / 2 - .54), .086, .023, .012);
       }
       if (street.width > 8) {
-        for (const side of [-1, 1]) slab(street, 0xe0b35c, start + 4.7, end - 4.7, side * .141, .086, .022, .012);
+        for (const side of [-1, 1]) slab(street, 0xffbb34, start + 4.7, end - 4.7, side * .141, .086, .022, .012);
       } else {
         for (let t = start + 5; t < end - 6; t += 5) slab(street, 0xd0aa64, t, t + 2.35, 0, .13, .022, .012);
       }
@@ -141,9 +134,19 @@ export function buildPublicSpace(scene: THREE.Scene, plan: CityPlan,
   }
 
   function tree(x: number, z: number, y: number, seed: number, scale = 1) {
+    if (Math.abs(x)<138 && z>131 && z<143) return;
+    // Solid trunks and the dense core of each crown. Leave loose leaves passable.
+    const crownY=Math.max(2.33,3.20*scale);
+    obstacles.push([x,y,z,.46*scale,crownY,.46*scale,1],
+      [x,y+crownY,z,1.06*scale,0,0,2]);
     const bark = 0x6b5040;
     const tones = [0x627c52, 0x789453, 0x507962, 0x839b59, 0x5b8058];
     add(cylinder, bark, x, y + 1.25 * scale, z, .27 * scale, 2.5 * scale, .28 * scale, true);
+    for(const side of [-1,1]){
+      add(cylinder,bark,x+side*.29*scale,y+2.04*scale,z,.135*scale,1.14*scale,.135*scale,true,0,-side*.68);
+      add(foliage,tones[(seed+3+side)%5],x+side*.86*scale,y+(2.79+side*.19)*scale,z+.22*scale,
+          1.42*scale,1.56*scale,1.28*scale,false,seed+side,side*.25,leaf);
+    }
     add(canopy, tones[seed % 5], x, y + 2.92 * scale, z, 2.14 * scale, 2.2 * scale, 2.15 * scale, true, seed, 0, leaf);
     add(canopy, tones[(seed + 2) % 5], x - .47 * scale, y + 3.28 * scale, z + .27 * scale,
       1.62 * scale, 1.8 * scale, 1.66 * scale, true, seed / 2, 0, leaf);
@@ -159,6 +162,7 @@ export function buildPublicSpace(scene: THREE.Scene, plan: CityPlan,
   }
 
   function lamppost(x: number, z: number, base: number, facing: number) {
+    obstacles.push([x,base,z,.24,4.1,.24]);
     const iron = 0x414d4e, dx = Math.sin(facing), dz = Math.cos(facing);
     add(cylinder, iron, x, base + .18, z, .37, .36, .37, true);
     add(cylinder, iron, x, base + 2.08, z, .105, 4.14, .105, true);
@@ -169,6 +173,7 @@ export function buildPublicSpace(scene: THREE.Scene, plan: CityPlan,
   }
 
   function bench(x: number, z: number, base: number, sign: number) {
+    obstacles.push([x,base,z,1.95,.52,.49],[x,base+.52,z+sign*.19,1.95,.4,.09]);
     const iron = 0x4c5452, timber = 0x94624a;
     for (const edge of [-.78, .78]) {
       box(iron, x + edge, base + .24, z, .095, .48, .46, true);
@@ -191,6 +196,10 @@ export function buildPublicSpace(scene: THREE.Scene, plan: CityPlan,
         box(0xb19980, x, .09, z + side * 5.36, 11.1, .015, .10);
         box(0xb19980, x + side * 5.36, .09, z, .10, .015, 11.1);
       }
+      obstacles.push([x,0,z,3.55,.64,3.55]);
+      if(name==='Praça da Rádio') obstacles.push([x,.64,z,1.24,7.22,1.24]);
+      else if(name==='Praça do Cacau') obstacles.push([x,.64,z,1.65,2.3,1.45]);
+      else obstacles.push([x,.64,z,1.68,.62,1.68]);
       add(cylinder, 0xb7a38b, x, .15, z, 4.2, .3, 4.2, true);
       box(0xc6b195, x, .413, z, 3.55, .455, 3.55, true);
       if (name === 'Praça do Cacau') {
@@ -246,7 +255,7 @@ export function buildPublicSpace(scene: THREE.Scene, plan: CityPlan,
     if (name) {
       const sx = x + 4.8, sz = z + d / 2 - 3.58;
       for (const side of [-1, 1]) box(0x455752, sx + side * 1.20, .69, sz, .095, 1.38, .10, true);
-      addCitySign(group, { name, detail: green ? 'PARQUE MUNICIPAL' : 'PRAÇA PÚBLICA',
+      if (typeof document !== 'undefined') addCitySign(group, { name, detail: green ? 'PARQUE MUNICIPAL' : 'PRAÇA PÚBLICA',
         accent: '#ecd5a6', at: [sx, 1.16, sz + .066], width: 2.92, height: .75, yaw: 0 });
     }
     if (name === 'Parque das Mangueiras') {
@@ -317,8 +326,6 @@ export function buildPublicSpace(scene: THREE.Scene, plan: CityPlan,
   }
 
   // Landmarks share the pavement batches, including the supports and produce stalls.
-  box(0x2799b4,0,.046,137,275,.07,11.8);
-  for(let i=-40;i<40;i++) box(0x79dbdb,i*3.4,.09,133+(i+40)%9,1.9,.014,.07);
   for(const x of [-24,24]) {
     box(0x8d533d,x,.21,137,4,.42,11);
     for(let i=0;i<20;i++) box(0xedba74,x,.424,131.8+i*.55,3.93,.02,.54);
@@ -327,12 +334,6 @@ export function buildPublicSpace(scene: THREE.Scene, plan: CityPlan,
       for(let i=0;i<7;i++) box(0x423951,x+dx,.76,131.6+i*1.8,.12,.89,.12);
     }
   }
-  for(const x of [-60,-14,18,52]) {
-    box(0xe45a46,x,.27,135,3.5,.37,1.32);
-    box(0xffecbb,x,.51,135,3.65,.12,1.35);
-    box(0x3d5060,x,.98,135,.08,1.3,.08);
-    box(0xffcb5d,x+.48,1.44,135,.9,.48,.06);
-  }
   const posted = new Set<number>();
   for(const block of plan.blocks) {
     const {x,z,w,d,district:id,ix,iz}=block;
@@ -340,6 +341,8 @@ export function buildPublicSpace(scene: THREE.Scene, plan: CityPlan,
     // Pontos cobertos para os dois sentidos da linha circular.
     if((ix+iz)%2===0) {
       const bx=x-w/2+1.25,bz=z-d/2+1.25;
+      obstacles.push([bx,2.88,bz,2.42,.14,2.42]);
+      for(const side of [-1,1])obstacles.push([bx+side,0,bz+1.06,.12,2.97,.12]);
       box(color,bx,2.95,bz,2.42,.14,2.42);
       for(const offset of [-1,1])box(0x344360,bx+offset,1.5,bz+1.06,.09,2.97,.09);
       box(0xf9eac9,bx,1.91,bz+1.06,2,.55,.09);
@@ -348,8 +351,9 @@ export function buildPublicSpace(scene: THREE.Scene, plan: CityPlan,
     if(!posted.has(id)) {
       posted.add(id);
       const sx=x-w/2+1.3,sz=z+d/2-2.1;
+      obstacles.push([sx,0,sz,.16,2.72,.16]);
       box(0x283654,sx,1.36,sz,.13,2.72,.13);
-      addCitySign(group,{name,detail:theme,accent:'#ffd274',at:[sx,2.5,sz+.1],width:3.55,height:1.12});
+      if (typeof document !== 'undefined') addCitySign(group,{name,detail:theme,accent:'#ffd274',at:[sx,2.5,sz+.1],width:3.55,height:1.12});
     }
     if(id===6 && block.kind==='garden') {
       for(let row=0;row<4;row++) for(let n=0;n<4;n++) {
@@ -362,6 +366,7 @@ export function buildPublicSpace(scene: THREE.Scene, plan: CityPlan,
     if(id===8 && block.kind==='garden') {
       for(let n=-2;n<=2;n++) {
         const px=x+n*4.3,pz=z+3;
+        obstacles.push([px,0,pz,3,1.02,1.3],[px,2.56,pz,3.5,.2,2.3]);
         box(0x9c583a,px,.53,pz,3,.98,1.3);
         for(const dx of [-1.46,1.46]) box(0x55455d,px+dx,1.33,pz,.09,2.6,.09);
         for(let j=-3;j<=3;j++) {
@@ -372,6 +377,7 @@ export function buildPublicSpace(scene: THREE.Scene, plan: CityPlan,
     }
     if(id===0 && iz===0) {
       const cx=x-w/2+2.1;
+      obstacles.push([cx,0,z,.65,12,.65]);
       box(0x374760,cx,6,z,.65,12,.65);
       box(0xf69a2b,cx+3,12,z,12,.55,.56);
       box(0x2a384c,cx+7,10,z,.05,4,.05);
@@ -387,16 +393,23 @@ export function buildPublicSpace(scene: THREE.Scene, plan: CityPlan,
     }
   }
   for (const [i,{kind,x,z,w,d,h,base=0}] of plan.landings.entries()) {
-    const accent = [0x087f89,0xe95447,0x465791,0xf69c23][i%4];
-    box(kind==='penthouse'?0xffedce:accent,x,(h+base)/2,z,w,h-base,d,true);
-    box(0xffcf54,x,h-.035,z,w+.04,.07,d+.04);
+    const accent = [0x00a9a5,0xf44858,0x5b45aa,0xff932e][i%4];
+    const steel = 0x30284a;
+    // The collision height h is the only upper face. Splitting the cap from
+    // its support avoids coincident surfaces across the entire landing.
+    const cap = .065;
+    box(kind==='penthouse'?0xffedce:steel,x,(h-cap+base)/2,z,w,h-cap-base,d,true);
+    box(accent,x,h-cap/2,z,w+.04,cap,d+.04);
     if(kind==='awning') {
-      for(let j=1;j<8;j+=2) box(0xfff2d5,x+w*(j-4)/8,h+.005,z,w/8,.012,d);
+      for(let j=0;j<8;j+=2) box(0xfff2d5,x+w*((j+.5)/8-.5),h-.032,z,w/8,.098,d+.06);
     } else if(kind==='balcony' || kind==='bridge') {
+      const bridge=kind==='bridge';
       for(const side of [-1,1]) {
-        const px=x+side*(w/2-.08);
-        box(0x344358,px,h+.34,z,.06,.68,.06);
-        box(0x344358,px,h+.68,z,.07,.07,d*.76);
+        const px=bridge?x:x+side*(w/2-.08);
+        const pz=bridge?z+side*(d/2-.08):z;
+        for(const end of [-.32,.32])
+          box(steel,px+(bridge?w*end:0),h+.34,pz+(bridge?0:d*end),.07,.68,.07);
+        box(0xffcf54,px,h+.68,pz,bridge?w*.76:.09,.09,bridge?.09:d*.76);
       }
     } else {
       box(0x324663,x,h-1,z,w+.04,.86,d+.04);
@@ -408,9 +421,13 @@ export function buildPublicSpace(scene: THREE.Scene, plan: CityPlan,
     if(b.front==='west') continue;
     const side=b.front==='north'?-1:1;
     const wall=b.z+side*b.d/2;
-    const x=b.x+b.w*.32;
-    box(0xfff4da,x,2.18,wall+side*.22,.84,.49,.42);
-    for(let j=0;j<4;j++) box(0x495463,x,2.04+.09*j,wall+side*.44,.62,.04,.025);
+    // Use the solid spandrel above the windows on the side clear of the awning.
+    const awning=plan.landings.find(l=>l.kind==='awning' && Math.abs(l.z-wall-side*.92)<.01 && Math.abs(l.x-b.x)<b.w/2);
+    const x=b.x+(awning && awning.x>b.x?-1:1)*(b.w/2-.68);
+    const y=2.78;
+    box(0xfff4da,x,y,wall+side*.19,.84,.49,.42);
+    box(0x38334f,x,y-.26,wall+side*.22,.92,.078,.51);
+    for(let j=0;j<4;j++) box(0x495463,x,y-.14+.09*j,wall+side*.405,.62,.04,.035);
     if(b.style==='rowhouse') {
       box(0xfadba8,b.x,.05,wall+side*.42,1.4,.06,.84);
       for(const sign of [-1,1]) {
@@ -422,25 +439,32 @@ export function buildPublicSpace(scene: THREE.Scene, plan: CityPlan,
     }
     if(b.style==='rowhouse'||b.style==='apartment') {
       const mx=b.x+(i%2?1:-1)*b.w*.24;
+      box(0x38334f,mx,.58,wall+side*.35,.085,1,.085);
       box(0xd53f38,mx,1.18,wall+side*.35,.66,.46,.38);
       box(0x282838,mx,1.24,wall+side*.55,.47,.08,.03);
     }
   }
   for(const {x,z,w,d,ix,iz} of plan.blocks) {
     const bx=x-w/2+.64, bz=z+3;
+    obstacles.push([bx,.12,bz,.57,.9,.57]);
     add(cylinder,0x127568,bx,.56,bz,.56,.88,.56);
     box(0x293c42,bx,1,bz,.61,.08,.61);
     add(foliage,0x3f3a4c,bx,.34,bz+.63,.56,.6,.5);
     box(0xffe4af,bx+.38,.13,bz+.84,.18,.01,.28);
     if((ix+iz)%3===1) {
       bench(bx+1,z,.12,1);
+      obstacles.push([bx+1,2.57,z,3.55,.16,1.36]);
+      for(const side of [-1,1])obstacles.push([bx+1+side*1.55,.12,z,.12,2.5,.12]);
       for(const end of [-1,1]) box(0x263858,bx+1+end*1.55,1.37,z,.09,2.5,.09);
       box(0x0d9299,bx+1,2.65,z,3.55,.16,1.36,true);
       box(0xffcc47,bx+1,2.31,z,3.15,.39,.1);
     }
     const wireZ=z-d/2+.49;
-    box(0x333143,x,5.1,wireZ,w*.56,.035,.035);
-    for(const sign of [-1,1]) box(0x54474b,x+sign*w*.28,2.6,wireZ,.09,5.2,.09);
+    // Leave the initial camera sightline open between Chico and the street.
+    const span=ix===3&&iz===4?w*.77:w*.56;
+    for(const sign of [-1,1])obstacles.push([x+sign*span*.5,0,wireZ,.13,5.2,.13]);
+    box(0x333143,x,5.1,wireZ,span,.035,.035);
+    for(const sign of [-1,1]) box(0x54474b,x+sign*span*.5,2.6,wireZ,.09,5.2,.09);
   }
   const color = new THREE.Color();
   for (const { geometry, material, shadow, pieces } of batches.values()) {

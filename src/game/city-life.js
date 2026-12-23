@@ -50,6 +50,7 @@ export function createCityLife(ctx) {
     return '+'+likes+' fãs';
   }
   function accept(i){
+    if(player.driving||player.swimming)return 'Volte a pé para começar um turno.';
     if(work.active>=0)return 'Encerre o turno atual.';
     if(venues.current)venues.exit();
     if(i<2)return guide(careers[i][0],jobs.routes[i].start);
@@ -128,6 +129,7 @@ export function createCityLife(ctx) {
     get target(){return work.target||pin?.at;},
     meet(name){invite=name;profile.message(name+' • Te espero na praça do Centro.');return guide(name,park);},
     ride(v){
+      if(player.driving||player.swimming)return 'Volte a pé para embarcar.';
       if(work.active>=0)return 'Termine seu turno.';
       if(!wallet.spend(3,'Ônibus • '+v.name))return 'Saldo insuficiente.';
       venues.exit();
@@ -157,7 +159,7 @@ export function createCityLife(ctx) {
     draw(now,dt,visible){
       venues.update(dt,visible);
       date.visible=Boolean(invite&&visible&&!venues.current);
-      work.draw(now,visible);
+      work.draw(now,visible,dt);
       if(!visible||work.active>=0)return;
       const v=venues.current;
       if(!v&&pin)mission.guideTo(pin.at,now);

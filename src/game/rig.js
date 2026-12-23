@@ -1,15 +1,15 @@
+import { finishCharacter } from './model-finish';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import castUrl from '../assets/elenco.glb?url';
 import civiliansUrl from '../assets/civis.glb?url';
-import heroUrl from '../assets/chiconerd-original.glb?url';
-import { bindChicoNerd } from './chiconerd-rig';
+import heroUrl from '../assets/chiconerd-ficha.glb?url';
 import leviUrl from '../assets/levi-feras-low-poly.glb?url';
 import { clamp, lerpAngle, smoothstep as es } from '../engine/math';
 import { enrichHeroPose } from './character-performance';
 import { bindLevi } from './levi-rig';
-import { createHoodedSource, hoodedKinds } from './hooded-rig';
+import { createUniformSource, uniformKinds } from './hooded-rig';
 const V3 = THREE.Vector3;
 
 const V0 = new V3();
@@ -78,13 +78,20 @@ function trailStep(m, on, col) {
   g.attributes.position.needsUpdate = g.attributes.color.needsUpdate = true;
 }
 export function animRig(m, s, rdt) {
+  // The ledge solver rotates all three axes. Restore the blended FK pose
+  // before sampling the next frame so wrist corrections never accumulate.
+  if (m.savedArms) {
+    m.savedArms.forEach(([joint,rotation])=>joint.quaternion.copy(rotation));
+    m.savedArms=null;
+  }
   const md = s.mode,
     atk = md === 'atk' && s.at,
     quickPose = md === 'dash' || md === 'roll' || md === 'dodge' || (md === 'free' && s.trick),
     k = 1 - Math.exp(-(atk ? 56 : quickPose ? 40 : 24) * rdt),
     run = Math.min(1, s.spd / 7),
     spr = Math.min(1, s.spd / 18),
-    tt = performance.now() / 1000;
+    tt = m.clock + rdt;
+  m.clock = tt;
   m.ph += rdt * (m.hero ? 3.5 + s.spd * 1.25 : 5 + s.spd * 0.8);
   const w = Math.sin(m.ph),
     w2 = Math.sin(m.ph * 2);
@@ -107,14 +114,17 @@ export function animRig(m, s, rdt) {
     rkx: Math.max(0, -w) * 1.3 * run + 0.08,
   };
   if (s.air && md === 'free') {
-    T.llx = -0.5;
-    T.lkx = 0.9;
-    T.rlx = 0.35;
-    T.rkx = 0.7;
-    T.lsz = 0.9;
-    T.rsz = -0.9;
-    T.lsx = T.rsx = -0.3;
-    T.hx = s.vy > 0 ? 0.05 : 0.3;
+    const fall = es((6 - s.vy) / 17);
+    T.llx = -.94 + .64 * fall;
+    T.lkx = 1.24 - .82 * fall;
+    T.rlx = .36 - .46 * fall;
+    T.rkx = 1.05 - .9 * fall;
+    T.lsz = .35 + .42 * fall;
+    T.rsz = -.38 - .39 * fall;
+    T.lsx = .7 - 1.18 * fall;
+    T.rsx = -1.52 + 1.26 * fall;
+    T.hx = .05 + .22 * fall;
+    T.hd = -.14 + .28 * fall;
     T.ty = 0;
   }
   if (md === 'dash') {
@@ -331,10 +341,26 @@ export function animRig(m, s, rdt) {
       T.rsz += .31;
     }
   }
+  if(s.swimming){
+    const stroke=Math.sin(tt*5.4), pull=Math.cos(tt*5.4);
+    Object.assign(T,{hx:.65,hd:-.57,ty:stroke*.18,rt:0,hz:stroke*.12,
+      lsx:-1.27-stroke,rsx:-1.27+stroke,lsz:.55+.37*pull,rsz:-.55+.37*pull,
+      lex:-.68+.45*pull,rex:-.68-.45*pull,llx:.36*stroke,rlx:-.36*stroke});
+  }
+  if (m.riding || s.carried) {
+    // The saddle and the rescuer support the hips even while moving.
+    const bike = m.riding;
+    Object.assign(T, {
+      y: bike ? .53 : .36, hx: bike ? .29 : .18, hd: bike ? -.2 : .26,
+      hz: 0, ty: 0, rt: 0, llx: -1.28, rlx: -1.28, lkx: 1.34, rkx: 1.34,
+      llz: .25, rlz: -.25, lsx: -1.15, rsx: -1.15, lex: -.42, rex: -.42,
+      lsz: bike ? -.23 : .14, rsz: bike ? .23 : -.14,
+    });
+  }
   const ap = (o, p, v) => {
     o.rotation[p] += (v - o.rotation[p]) * k;
   };
-  m.hips.position.y += (T.y - m.hips.position.y) * k;
+  m.hips.position.y += (T.y + m.hipOffset - m.hips.position.y) * k;
   ap(m.hips, 'z', T.hz);
   ap(m.hips, 'y', T.rt);
   ap(m.torso, 'x', T.hx);
@@ -364,7 +390,7 @@ export function animRig(m, s, rdt) {
     m.lvy = s.vy;
     m.wa = 1;
   } else {
-    if (m.wa && m.lvy < -8) m.sq = 0.7;
+    if (m.wa && m.lvy < -8) m.sq = 1 - clamp((-m.lvy - 8) * .012, 0, .14);
     m.wa = 0;
   }
   m.sq += ((s.air ? 1 + clamp(s.vy * 0.008, -0.1, 0.16) : 1) - m.sq) * (1 - Math.exp(-13 * rdt));
@@ -372,9 +398,11 @@ export function animRig(m, s, rdt) {
   if (m.hero) {
     const grip = s.gripEdge && (md === 'hang' ? 1 : 1 - es((s.u - .14) / .29));
     m.root.position.z += ((grip ? .072 * grip : 0) - m.root.position.z) * k;
-    if (grip > .01) alignGrip(m, s.gripEdge, grip);
+    if (grip > .01) {
+      m.savedArms=[m.sL,m.sR,m.eL,m.eR].map(joint=>[joint,joint.quaternion.clone()]);
+      alignGrip(m, s.gripEdge, grip);
+    }
   }
-  if (m.tail) m.tail.rotation.x = clamp(0.15 + s.spd * 0.04, 0, 1.1) + Math.sin(tt * 9) * 0.12 * run;
   if (m.sw) trailStep(m, !!s.trail && s.at?.id !== 'slide-kick', s.col || [0.3, 0.75, 1]);
 }
 
@@ -394,7 +422,12 @@ function aimJoint(joint, child, target, amount) {
   joint.quaternion.premultiply(change).slerp(armRest, 1 - amount);
 }
 
-function alignGrip(rig, edge, amount) {
+export function reachForDriver(rig,point,amount){
+  rig.savedArms=[rig.sL,rig.sR,rig.eL,rig.eR].map(joint=>[joint,joint.quaternion.clone()]);
+  alignGrip(rig,point,amount,true);
+}
+
+function alignGrip(rig, edge, amount, pulling=false) {
   const yaw = rig.g.rotation.y;
   alongGrip.set(Math.cos(yaw), 0, -Math.sin(yaw));
   facingGrip.set(Math.sin(yaw), 0, Math.cos(yaw));
@@ -409,6 +442,7 @@ function alignGrip(rig, edge, amount) {
     const length = clamp(reach.length(), Math.abs(a - b) + .001, a + b - .001);
     reach.normalize();
     pole.copy(alongGrip).multiplyScalar(sign).addScaledVector(facingGrip, -.45);
+    if(pulling)pole.y=-1.2;
     pole.addScaledVector(reach, -pole.dot(reach)).normalize();
     const along = (a*a + length*length - b*b) / (2*length);
     bendPoint.copy(shoulderPoint).addScaledVector(reach, along)
@@ -431,13 +465,16 @@ export function prepareCast() {
   cast = Promise.all([loader.loadAsync(castUrl), loader.loadAsync(heroUrl), loader.loadAsync(civiliansUrl), loader.loadAsync(leviUrl)])
     .then(([ensemble, model, civilians, levi]) => {
       const actors = new Map([...ensemble.scene.children, ...civilians.scene.children].map((actor) => [actor.name, actor]));
-      const source = model.scene.getObjectByProperty('isMesh', true);
-      actors.set('chico', bindChicoNerd(source));
+      const hero=model.scene.getObjectByName('chico');
+      if(!hero?.getObjectByProperty('isSkinnedMesh',true)) throw new Error('Modelo articulado do Chico ausente');
+      actors.set('chico',hero);
       actors.set('levi', bindLevi(levi.scene.getObjectByProperty('isMesh', true)));
-      for (const kind of hoodedKinds) actors.set(kind, createHoodedSource(kind));
-      for (const root of actors.values()) {
+      for (const kind of uniformKinds) actors.set(kind, createUniformSource(actors,kind));
+      for (const [kind,root] of actors) {
         root.traverse((object) => {
-          if (object.isMesh) object.geometry.userData.cast = true;
+          if (!object.isMesh) return;
+          if (object.isSkinnedMesh && kind!=='chico') finishCharacter(object,kind);
+          object.geometry.userData.cast = true;
         });
       }
       return actors;
@@ -455,15 +492,38 @@ export function createCastRig(assets, kind, scale = HERO_SC, scene = null) {
   const root = clone(source);
   const mesh = root.getObjectByProperty('isSkinnedMesh', true);
   const bones = mesh?.skeleton.bones;
-  const hooded = hoodedKinds.includes(kind);
-  if (bones?.length !== (hooded ? 14 : 13)) throw new Error(`Esqueleto inválido: ${kind}`);
-  const [hips, torso, head, sL, eL, sR, eR, hpL, knL, hpR, knR, hdL, hdR, tail] = bones;
+  if (bones?.length !== 13) throw new Error(`Esqueleto inválido: ${kind}`);
+  const [hips, torso, head, sL, eL, sR, eR, hpL, knL, hpR, knR, hdL, hdR] = bones;
 
   const multiMaterial = Array.isArray(mesh.material);
   const surfaces = multiMaterial ? mesh.material : [mesh.material];
   const mats = surfaces.map((surface) => {
     const instance = surface.clone();
-    if (instance.map) instance.map = instance.map.clone();
+    if (instance.map) {
+      instance.map = instance.map.clone();
+      instance.map.magFilter = THREE.NearestFilter;
+      instance.map.minFilter = THREE.NearestMipmapLinearFilter;
+      instance.map.needsUpdate = true;
+    }
+    if (kind==='chico' && instance.isMeshStandardMaterial) {
+      instance.color.multiplyScalar(1.32);
+      instance.emissiveMap=instance.map;
+      instance.emissive.setHex(0xffeddf);
+      instance.emissiveIntensity=.27;
+    }
+    if (instance.isMeshStandardMaterial) {
+      instance.roughness=kind==='levi'?.48:.65;
+      instance.onBeforeCompile=shader=>{
+        shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>', `
+          float rim = pow(1.0-clamp(dot(normal, normalize(vViewPosition)),0.0,1.0),3.);
+          vec3 weights=vec3(.299,.587,.114);
+          float energy=dot(outgoingLight,weights)/max(.06,dot(diffuseColor.rgb,weights));
+          float steps=floor(energy*4.+.5)*.25;
+          outgoingLight*=mix(1.,steps/max(.12,energy),.47);
+          outgoingLight += (diffuseColor.rgb+.09)*rim*vec3(.22,.27,.43);
+          #include <opaque_fragment>`);
+      };
+    }
     return instance;
   });
   mesh.material = multiMaterial ? mats : mats[0];
@@ -473,13 +533,12 @@ export function createCastRig(assets, kind, scale = HERO_SC, scene = null) {
 
   const g = new THREE.Group();
   g.add(root);
-  // O molde encapuzado conserva as proporções da arena original.
-  g.scale.setScalar(hooded ? scale * 0.35 : scale);
+  g.scale.setScalar(scale);
   if (scene) scene.add(g);
   const hero = kind === 'chico';
   let phone;
   if (hero) {
-    head.scale.setScalar(.91);
+    if(!mesh.material.map)head.scale.setScalar(.91);
     phone = new THREE.Mesh(new THREE.BoxGeometry(0.066, 0.105, 0.021),
       new THREE.MeshStandardMaterial({ color: 0x252638, roughness: 0.88 }));
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.053, 0.075),
@@ -510,18 +569,20 @@ export function createCastRig(assets, kind, scale = HERO_SC, scene = null) {
     hdR,
     gripArms: hero ? [[sL, eL, hdL, 1], [sR, eR, hdR, -1]] : null,
     phone,
-    tail: tail ?? null,
+    kind,
     sw: tr ? hdR : null,
     tr,
     hist: [],
     mats: mats.filter((material) => material.emissive),
     ph: 0,
+    clock: 0,
+    hipOffset: hero ? hips.position.y - HY : 0,
     side: 1,
     sq: 1,
     lvy: 0,
     wa: 0,
     hero,
-    cast: !hooded,
+    cast: true,
   };
 }
 
@@ -535,7 +596,7 @@ function heroLoco(m, T, s, tt) {
     c = Math.cos(ph),
     wa = Math.sin(ph - 0.35),
     br = Math.sin(tt * 1.7),
-    AL = (0.3 + 0.55 * a + 0.5 * b) * g,
+    AL = (0.3 + 0.52 * a + 0.28 * b) * g,
     AA = (0.35 + 0.5 * a + 0.4 * b) * g,
     KF = (0.35 + 0.5 * a + 0.5 * b) * g,
     EF = (0.3 + 0.45 * a + 0.5 * b) * g;
@@ -548,7 +609,7 @@ function heroLoco(m, T, s, tt) {
     HLEG * (1 - Math.cos(AL * Math.abs(w))) * 0.9 +
     0.014 * g * (a + b) * Math.abs(c) +
     br * 0.004 * (1 - g);
-  T.hx = (0.04 + 0.2 * a + 0.3 * b) * g + br * 0.022 * (1 - g);
+  T.hx = (0.04 + 0.18 * a + 0.16 * b) * g + br * 0.022 * (1 - g);
   T.rt = -w * 0.13 * g * (a + 0.5 * b);
   T.ty = w * (0.1 + 0.2 * a + 0.1 * b) * g;
   T.hz = c * 0.05 * g * a;
@@ -773,7 +834,7 @@ function hFrom(m) {
     ty: m.torso.rotation.y,
     hz: m.hips.rotation.z,
     rt: m.hips.rotation.y,
-    y: m.hips.position.y - HY,
+    y: m.hips.position.y - HY - m.hipOffset,
     hd: m.head.rotation.x,
     lsx: m.sL.rotation.x,
     lsz: m.sL.rotation.z,
@@ -835,8 +896,8 @@ function heroStretch(m, T, k) {
   const u = (o, v) => {
     o.scale.y += (v - o.scale.y) * k;
   };
-  u(m.sL, T.lst || 1);
-  u(m.sR, T.rst || 1);
+  u(m.sL, clamp(T.lst || 1,.94,1.08));
+  u(m.sR, clamp(T.rst || 1,.94,1.08));
   u(m.hpL, T.lgs || 1);
   u(m.hpR, T.rgs || 1);
   m.hdL.scale.y = 1 / m.sL.scale.y;

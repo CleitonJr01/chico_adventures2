@@ -46,6 +46,7 @@ export function createMission({layout,cast,controls,scene,camera,hud,audio,playe
   }
 
   return {
+    get destination(){return marker.visible ? markerPoint.toArray() : null;},
     guideTo(at, now) {
       marker.visible = beacon.visible = Boolean(at);
       if (at) updateTarget(at, now);
@@ -65,7 +66,7 @@ export function createMission({layout,cast,controls,scene,camera,hud,audio,playe
       if (!near()) return;
       audio.play('nav');
       hud.dialog([
-        {speaker:'Lia Válvula', role:'Mecânica do bairro', portrait:liaPortrait,
+        {speaker:'Lia Válvula', role:'Patrulha do bairro', portrait:liaPortrait,
           text:talked ? 'Procure as escadas de metal nas fachadas. Os cabos dourados ligam as coberturas.'
             : 'Quer ganhar umas fichas? O balcão de cartas fica aqui do lado. Atravesse a Avenida do Cacau para pegar as pizzas.'},
         {speaker:'ChicoNerd', expression:'pensativo', text:'Se eu for pelos telhados, nem pego trânsito!'},

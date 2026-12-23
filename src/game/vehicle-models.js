@@ -9,16 +9,25 @@ const cream = 0xffe6c6;
 
 export function createVehicleWorkshop() {
   const unit = new THREE.BoxGeometry(1, 1, 1);
-  const wheelShape = new THREE.CylinderGeometry(1, 1, 1, 9).rotateZ(Math.PI / 2);
+  const wheelShape = new THREE.CylinderGeometry(1, 1, 1, 20).rotateZ(Math.PI / 2);
   const plane = new THREE.PlaneGeometry(1, 1);
   const palette = new Map();
   const signs = new Map();
   const bodyMaterial = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.83,
+    roughness: 0.38,
     side: THREE.DoubleSide,
   });
 
+  bodyMaterial.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+      vec3 v=normalize(vViewPosition);
+      float coat=pow(1.-clamp(dot(normal,v),0.,1.),3.);
+      vec3 skyRay=transformDirectionByInverseViewMatrix(reflect(-v,normal),viewMatrix);
+      float skyline=smoothstep(.01,.1,skyRay.y)*(1.-smoothstep(.16,.32,skyRay.y));
+      outgoingLight+=vec3(.55,.72,.98)*(.08*coat+.064*skyline);
+      #include <opaque_fragment>`);
+  };
   function material(color, emissive = false) {
     const key = color + (emissive ? '/light' : '');
     if (!palette.has(key))
@@ -26,7 +35,8 @@ export function createVehicleWorkshop() {
         key,
         new THREE.MeshStandardMaterial({
           color,
-          roughness: 0.83,
+          metalness: color===trim||color===0xaea2a5?.48:0,
+          roughness: color===rubber?.92:.46,
           emissive: emissive ? color : 0,
           emissiveIntensity: emissive ? 0.64 : 0,
         }),
@@ -147,7 +157,11 @@ export function createVehicleWorkshop() {
     box(body, bumperColor, 0.935, 0.12, 0.038, 0, frontHeight - 0.112, frontZ - 0.005);
     box(body, ink, 0.39, 0.11, 0.026, 0, frontHeight, frontZ + 0.006);
     box(body, trim, 0.29, 0.016, 0.018, 0, frontHeight - 0.006, frontZ + 0.022);
-    for (const side of [-1, 1]) {
+    box(body,cream,.215,.06,.019,0,frontHeight-.108,frontZ+.024);
+    for(const side of [-1,1]){
+      box(body,0x85939e,.327,.009,.012,0,frontHeight+side*.031,frontZ+.024);
+      box(body,0xffa23d,.041,.061,.03,side*.427,frontHeight,frontZ+.003);
+      box(body,0xffd488,.054,.041,.021,side*.418,frontHeight,-.503);
       box(body, 0xc1b2b4, 0.19, 0.129, 0.029, side * 0.326, frontHeight, frontZ);
       box(body, 0xc6edf8, 0.155, 0.094, 0.025, side * 0.326, frontHeight, frontZ + 0.012, true);
       box(body, 0xb8254d, 0.152, 0.088, 0.025, side * 0.365, frontHeight, -0.487, true);
@@ -335,7 +349,10 @@ export function createVehicleWorkshop() {
       if (part.geometry !== unit) part.geometry.dispose();
       return geometry;
     });
-    body.add(new THREE.Mesh(mergeGeometries(pieces), bodyMaterial));
+    const chassis=new THREE.Mesh(mergeGeometries(pieces),bodyMaterial);
+    chassis.name='vehicle-shell';
+    chassis.castShadow=true;
+    body.add(chassis);
     for (const piece of pieces) piece.dispose();
     root.traverse((node) => {
       if (node.isMesh) node.receiveShadow = true;

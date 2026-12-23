@@ -1,3 +1,4 @@
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import * as THREE from 'three';
 import { portraitCutout } from '../ui/portrait-cutout';
 import namiImage from '../assets/prologo/nami.png';
@@ -17,7 +18,7 @@ export function createPrologueSet(scene, physics) {
   const room = new THREE.Group();
   room.name = 'Estrutura da casa';
   set.add(room);
-  const unit = new THREE.BoxGeometry();
+  const unit = new RoundedBoxGeometry(1,1,1,1,.038);
   const palette = new Map();
   const colliders = [];
   function box(color, w, h, d, x, y, z, solid = false, parent = room) {
@@ -88,13 +89,22 @@ export function createPrologueSet(scene, physics) {
   box(0x58baf3, .48, .33, .02, -4.79, 1.1, 2.78);
   for (let i = 0; i < 5; i++) box(i % 2 ? 0x7d5cbd : 0xe97a72, .21, .45, .27, -4.4 + i * .27, 2.08, -4.29);
   box(0x5a4d70, 1.68, .09, .37, -3.85, 1.78, -4.26);
-  box(0xffd16c, .37, .28, .35, -5.22, 1.09, -2.94);
+  // Brass bedside lamp with a tapered, lit shade.
+  const shade=new THREE.Mesh(new THREE.CylinderGeometry(.15,.248,.29,16,1,true),
+    new THREE.MeshStandardMaterial({color:0xffbc58,emissive:0xff8c24,emissiveIntensity:.72,side:THREE.DoubleSide}));
+  shade.position.set(-5.21,1.26,-2.94);
+  room.add(shade);
+  box(0xa77641,.046,.43,.046,-5.21,1,-2.94);
+  box(0x704339,.29,.05,.29,-5.21,.804,-2.94);
+  for(let row=0;row<2;row++)for(let i=0;i<6;i++){
+    box(0x56588b,.43,.345,.065,-4.48+i*.443,.62+row*.36,-3.78);
+  }
+  for(let j=0;j<3;j++)box(0xa6ebed,2.77,.012,.028,-3.37,.708,-1.36-j*.073);
   box(0x614965, .68, .68, .71, -5.2, .36, -2.93, true);
 
   const nami = new THREE.Group();
   nami.name = 'Nami em 2D';
-  const frame = new THREE.PlaneGeometry(1.51, 1.94, 8, 12).translate(0, .97, 0);
-  const rest = frame.attributes.position.clone();
+  const frame = new THREE.PlaneGeometry(1.51, 1.94).translate(0, .97, 0);
   const paper = new THREE.MeshBasicMaterial({ transparent: true, alphaTest: .3, side: THREE.DoubleSide, depthWrite: true });
   const sprite = new THREE.Mesh(frame, paper);
   sprite.visible = false;
@@ -163,18 +173,9 @@ export function createPrologueSet(scene, physics) {
       door.visible = time < 0;
       fragments(time, false);
     },
-    paper(x, y, z, yaw, time, stride = 0, tilt = 0) {
+    poseCompanion(x, y, z, yaw, time, stride = 0, tilt = 0) {
       nami.position.set(x, y + Math.abs(Math.sin(time * 11)) * stride * .105, z);
       nami.rotation.set(tilt, yaw, Math.sin(time * 8) * stride * .10);
-      const points = frame.attributes.position;
-      for (let i = 0; i < points.count; i++) {
-        const high = rest.getY(i);
-        const gait = Math.sin(time * 13 + (rest.getX(i) > 0 ? Math.PI : 0));
-        const leg = Math.max(0, 1 - high / .98);
-        points.setXYZ(i, rest.getX(i) + leg * gait * stride * .11, high - leg * Math.max(0, gait) * stride * .1,
-          leg * gait * stride * .18 + Math.cos(time * 2.4) * high * .018);
-      }
-      points.needsUpdate = true;
     },
     fire(intensity, time) {
       heat.intensity = intensity * (18 + 10 * Math.sin(time * 19));

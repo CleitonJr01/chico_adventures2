@@ -375,7 +375,7 @@ def civilian(kind):
     return m
 
 
-def save(models=None, output=OUT):
+def save(models=None, output=OUT, bones=BONES):
     root={'asset':{'version':'2.0','generator':'Distrito do Sinal / offline cast generator'},
           'scene':0,'scenes':[{'nodes':[]}],'nodes':[],'meshes':[],'skins':[],'bufferViews':[],
           'accessors':[],'materials':[{'name':'Paleta BIT facetada','pbrMetallicRoughness':{'metallicFactor':0,'roughnessFactor':.96},'doubleSided':False}]}
@@ -412,19 +412,19 @@ def save(models=None, output=OUT):
         root['scenes'][0]['nodes'].append(model_index)
         root['nodes'].append(dict(name=kind,children=[model_index+1,model_index+2]))
         root['nodes'].append(dict(name=kind+'_mesh',mesh=len(root['meshes']),skin=len(root['skins'])))
-        joints={name:model_index+2+j for j,(name,_,_) in enumerate(BONES)}
+        joints={name:model_index+2+j for j,(name,_,_) in enumerate(bones)}
         matrix=[]
-        for name,parent,rest in BONES:
-            parent_pos=BONES[NAMES[parent]][2] if parent else (0,0,0)
+        for name,parent,rest in bones:
+            parent_pos=bones[NAMES[parent]][2] if parent else (0,0,0)
             node=dict(name=name,translation=subtract(rest,parent_pos))
-            children=[joints[child] for child,par,_ in BONES if par==name]
+            children=[joints[child] for child,par,_ in bones if par==name]
             if children: node['children']=children
             root['nodes'].append(node)
             x,y,z=rest
             matrix.extend([1,0,0,0,0,1,0,0,0,0,1,0,-x,-y,-z,1])
         root['meshes'].append(dict(name=kind,primitives=[primitive]))
         root['skins'].append(dict(joints=list(joints.values()),skeleton=joints['hips'],
-            inverseBindMatrices=accessor(matrix,5126,'f',len(BONES),'MAT4')))
+            inverseBindMatrices=accessor(matrix,5126,'f',len(bones),'MAT4')))
     root['buffers']=[dict(byteLength=len(bin))]
     packed=json.dumps(root,separators=(',',':')).encode()
     packed+=b' '*((-len(packed))%4)

@@ -99,7 +99,14 @@ export function createCameraController({
     const motion = settings.motion ?? 0.65;
     let lock = player.lock;
     if (lock?.hp <= 0) lock = player.lock = null;
-    if (lock && !mouseOrbit) {
+    const boarding=player.doorView!=null;
+    if (boarding && !mouseOrbit && motion>.1) {
+      yawInput=lerpAngle(yawInput,player.doorView,weight(6,dt));
+      pitchInput=smooth(pitchInput,.26,6,dt);
+    } else if (player.driving && !mouseOrbit && manualAge > .65) {
+      yawInput = lerpAngle(yawInput, player.yaw + Math.PI, weight(5, dt));
+      pitchInput = smooth(pitchInput, .29, 5, dt);
+    } else if (lock && !mouseOrbit) {
       yawInput = lerpAngle(yawInput, Math.atan2(feet.x - lock.pos.x, feet.z - lock.pos.z), weight(7, dt));
       pitchInput = smooth(pitchInput, 0.16, 3, dt);
     } else if (!mouseOrbit && settings.recenter && manualAge > tune.recenterAfter && speed > 6 &&
@@ -109,7 +116,7 @@ export function createCameraController({
     view.yaw = lerpAngle(view.yaw, yawInput, weight(tune.yawDamping, dt));
     view.pitch = smooth(view.pitch, pitchInput, tune.pitchDamping, dt);
 
-    pivotHeight = smooth(pivotHeight, crouched ? .96 : 1.27, 10, dt);
+    pivotHeight = smooth(pivotHeight, boarding ? 1.06 : player.driving ? 1.96 : crouched ? .96 : 1.27, 10, dt);
     origin.copy(feet).y += pivotHeight;
     view.dip *= Math.exp(-8 * dt);
     const verticalLead = player.grounded || traversing ? 0 : clamp(player.vel.y * .025, -.39, .21);
@@ -133,7 +140,7 @@ export function createCameraController({
 
     pitchOffset = smooth(pitchOffset, wall ? .035 : rail ? .050 : 0, 9, dt);
     const pitch = clamp(view.pitch + pitchOffset * motion, tune.minPitch, tune.maxPitch);
-    distance = smooth(distance, tune.baseDistance + pace * tune.speedDistance + (rail ? 0.42 : 0), 6, dt);
+    distance = smooth(distance, tune.baseDistance + (player.driving && !boarding ? 3 : 0) + pace * tune.speedDistance + (rail ? 0.42 : 0), 6, dt);
     const radial = Math.cos(pitch) * distance;
     desired.set(
       pivot.x + Math.sin(view.yaw) * radial,

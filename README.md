@@ -27,11 +27,19 @@ Em **Itabuna City**, atravesse a praça por baixo, suba pela rampa ou pelas esca
 
 Pedestres e veículos circulam pela Baixa e por outros nove bairros ligados por ruas e calçadas. Explore a Praça do Cacau, atravesse os telhados e encontre as oito lagostas escondidas em pontos de parkour. Cada descoberta rende fichas para gastar nos balcões de **Cacau na Chapa** ou **Pique da Baixa**. Use **F** para consultar o preço.
 
+## Carros e rio
+
+Aproxime-se de um carro no trânsito e aperte **F** para tomar o volante. Use **W/S** para acelerar ou dar ré, **A/D** para virar e **Espaço** para frear. Reduza a velocidade e aperte **F** para sair. O carro fica disponível por perto. Batidas fortes reduzem a resistência indicada no painel. Quando ela acaba, o carro explode e Chico é lançado para fora.
+
+No rio, nade com **WASD** e use **Espaço** para saltar da água. A correnteza leva o Chico para leste. Nos barcos, observe o movimento do casco antes de pular.
+
 ## Celular do ChicoNerd
 
 Pressione **Esc** ou **Start** no controle para abrir o celular. **Salvar** registra o último ponto seguro da exploração. Use **Continuar** no título para retomá-la. Em **Opções**, você acessa os mesmos ajustes do menu principal. **Sair** pede confirmação antes de voltar ao título.
 
-O **Rádio** já vem com quatro faixas de som retrô. Em **Adicionar músicas**, você também pode escolher arquivos no dispositivo. As importações ficam neste navegador. O rádio usa o volume de música do jogo e suspende a trilha da fase enquanto toca. Você pode fechar o celular e seguir jogando com o rádio ligado.
+Em **Configurações → Áudio**, ligue o **Modo ChicoNerd** para substituir a trilha por seis músicas em sequência no menu e na partida. A rádio do celular permite escolher a faixa e pausar. Desligue o modo para recuperar a trilha adaptativa. A preferência fica salva neste navegador.
+
+O **Rádio** já vem com quatro temas instrumentais originais. Em **Adicionar músicas**, você também pode escolher arquivos no dispositivo. As importações ficam neste navegador. O rádio usa o volume de música do jogo. Enquanto toca, silencia a trilha e as vinhetas. Os efeitos de ação continuam ativos. Você pode fechar o celular e seguir jogando com o rádio ligado. Abrir o celular mantém a rádio tocando. Se você pausar o rádio manualmente, só os efeitos continuam ao voltar ao jogo. Você pode escolher outra faixa em silêncio. Para ouvir música novamente, aperte ▶ na rádio.
 
 ## Controles
 
@@ -84,7 +92,17 @@ A Baixa do Sinal usa como referências o encadeamento de manobras de [Bomb Rush 
 
 As rotas que combinam deslizes e saltos de *Titanfall 2*, os ataques que aproveitam o embalo em *Mirror’s Edge Catalyst* e o revide após a defesa no tempo certo de *Sifu* serviram de referência para a movimentação e o combate. [Titanfall 2](https://blog.playstation.com/2016/10/26/titanfall-2-out-friday-14-tips-to-refine-your-titan-technique/) · [Mirror’s Edge Catalyst](https://www.ea.com/amp/news/master-the-combat-of-mirrors-edge-catalyst) · [Sifu](https://blog.playstation.com/2022/02/07/sifu-out-tomorrow-developer-tips-to-survive-your-journey/).
 
-Os assets são reproduzíveis com `python3 scripts/make-cast.py` e `python3 scripts/make-score.py`. A trilha usa FFmpeg. Para reproduzir a masterização das faixas principais, aponte `CHICO_SC4_PLUGIN` para o arquivo `sc4_1882.so` do plugin LADSPA SC4. Para jogar, os arquivos de áudio já estão no repositório.
+O jogo já inclui a trilha e os efeitos em Ogg. A música da cidade e dos chefes ganha percussão e acordes conforme a corrida, o combate e os combos. Os controles de música e efeitos são independentes.
+
+Para recriar o áudio, use Python 3.12, NumPy, FFmpeg com libvorbis e as skills `music-production` e `sound-effects` em `.agents/skills`. A trilha usa a configuração `~/.music-skill/local-config.json` com FluidSynth e MS Basic. Na raiz do projeto, passe pastas novas para os arquivos intermediários.
+
+```sh
+python3 scripts/audio/score.py /tmp/chico-musica
+python3 scripts/audio/effects.py /tmp/chico-efeitos
+npm test
+```
+
+A pasta de música guarda partituras JSON, MIDI e faixas separadas. O arranjo final em `grafite/` usa o banco de cortes gravado por `crate.py`. Para remixar as faixas já renderizadas, execute `python3 scripts/audio/grafite.py /tmp/chico-musica`. A de efeitos inclui `bank/audition.html` para comparar as variações. Para recriar apenas uma música, adicione seu nome ao comando, como em `python3 scripts/audio/score.py /tmp/chico-menu menu`.
 
 
 Veja [referências, arquitetura, verificação e comparação visual](docs/campanha.md), a [auditoria da primeira versão do Distrito do Sinal](docs/overhaul.md) e a [revisão dos dois briefings item por item](docs/revisao.md).

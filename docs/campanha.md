@@ -10,7 +10,7 @@ Cada região tem uma rota lateral que leva a um segredo. A rota principal agora 
 
 Na fundição, o trajeto percorre a estamparia, os silos e o bairro das fornalhas. No metrô, o viaduto e o aterro são ligados a reservatórios e a um dique. A Feira passa pelo camelódromo e pelos telhados do distrito de letreiros. Na Praça, a volta passa pelo reservatório, pelo aqueduto e pelo bairro de serviço.
 
-A trilha foi recomposta em seis temas autorais, com uma melodia para o menu, uma para cada fase e um tema de chefes. As fases e os chefes têm camadas sincronizadas que reagem ao combate, estilo e parkour. O jogo faz uma transição gradual para o tema de chefe e retoma a faixa da fase após o confronto. Vitória, derrota e segredo têm vinhetas próprias.
+A trilha inclui um tema de menu, um de exploração, dois de chefes e quatro músicas da rádio. A cidade e os chefes têm camadas sincronizadas que reagem ao combate, ao estilo e ao parkour. O jogo faz uma transição gradual para o tema de chefe e retoma a faixa da fase após o confronto. Vitória, derrota e segredo têm vinhetas próprias.
 
 Cada região tem uma ambiência original em loop de 12 s. Fundição, estação, feira e núcleo misturam máquinas, goteiras, vento e ruído elétrico de maneiras diferentes. Esse som usa o volume de efeitos e recua durante o combate.
 
@@ -38,9 +38,9 @@ Lia, Dora e Nox têm silhuetas, textos e missões opcionais ligados a um objeto 
 
 - Campanha, objetivos e saves em `src/game/campaign.ts`, `mission.js`, `progress.ts` e `arena.js`.
 - Colisores, cenário e percursos em `physics.ts`, `scenery.ts`, `parkour-layouts.ts`, `parkour-landmarks.ts` e `street-props.ts`.
-- Elenco, animação e efeitos em `src/assets/chico.glb`, `src/assets/elenco.glb`, `rig.js`, `hooded-rig.js`, `character-performance.js` e `effects.js`.
+- Elenco, animação e efeitos em `src/assets/chico.glb`, `src/assets/elenco.glb`, `rig.js`, `hooded-rig.js`, `character-performance.js` e `sound-effects.js`.
 - Combate e parkour em `player.js`, `attacks.ts`, `enemies.js`, `enemy-archetypes.ts` e `hazards.js`.
-- Trilha e efeitos sonoros em `src/assets/sound/`, `scripts/make-score.py`, `soundtrack.js` e `audio.js`.
+- Trilha e efeitos sonoros em `src/assets/sound/`, `scripts/audio/`, `sound-effects.js`, `soundtrack.js` e `audio.js`.
 
 Os geradores foram produzidos no projeto. A build usa o logotipo e o modelo do Chico fornecidos no HTML original, os novos arranjos e os modelos de cenário próprios do projeto.
 
