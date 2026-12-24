@@ -1,3 +1,5 @@
+import {createCarChase} from './car-chase';
+import {createWanted} from './wanted';
 import {createRiver,inRiver} from './river';
 import {createStreetDrive} from './street-drive';
 import {createMinimap} from '../ui/minimap';
@@ -64,14 +66,16 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
   const playerController = createPlayerController({
     ...context,
     spawn: layout.playerSpawn,
-    onVehicleStrike(actor, attack) { if (!prologue?.active) city?.strike(actor, attack); },
+    onCityStrike(actor,attack,yaw) {
+      if(!prologue?.active && !life.venues.current)return city.strike(actor,attack,yaw);
+    },
     onDefeat() {
       defeated = true;
       return true;
     },
   });
   const city = urban?.createLivingCity({ scene, cast, player, settings, physics, audio, fx,
-    onVehicleHit: playerController.takeHit, cityPlan: layout.cityPlan });
+    reportCrime:(points,reason)=>wanted.report(points,reason), onVehicleHit: playerController.takeHit, cityPlan: layout.cityPlan });
   const attractions = places?.createCityAttractions({ scene, cast, player, hud, audio, cityPlan: layout.cityPlan });
   const rosterKinds = new Map([['levi', 1], ['gunner', 3]]);
   const enemyController = createEnemies({
@@ -80,12 +84,15 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
     scene,
     camera,
     onPlayerHit: playerController.takeHit,
+    onVehicleHit:amount=>drive.damage(amount),
     evade: playerController.evade,
     deflect: playerController.deflect,
     reflectHit: playerController.reflectHit,
     cast,
     rosterKinds,
   });
+  const chase=layout.cityPlan ? createCarChase({player,physics,city,bounds:layout.cityPlan.bounds,damage:amount=>drive.damage(amount)}):null;
+  const wanted=createWanted({chase,player,physics,enemies,controller:enemyController,hud,audio,radius:layout.radius});
   physics.register(player, 1.7);
   const parkour = createParkourInteractions({
     plan: layout.cityPlan, scene, player, launch: playerController.launch, controls, hud, style, audio,
@@ -160,6 +167,7 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
       defeated = false;
       drive.reset();
       life.reset();
+      wanted.clear();
       mission.defeat();
       audio.play('respawn');
       hud.message('PONTO DE RETORNO');
@@ -196,6 +204,7 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
       else playerController.step(dt);
     }
     if (outdoors && !riding && !wet && !life.work.driving) parkour.step(dt);
+    if(!prologue?.active)wanted.step(dt,outdoors);
     enemyController.step(dt);
     physics.step();
   }
@@ -236,6 +245,7 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
       }
       drive.draw();
     }
+    hud.wanted(exploring?wanted:null,enemyController.boss);
     radar(now,active && !prologue?.cinematic && !life.venues.current,Boolean(prologue?.active));
     fx.update(dt);
     fx.dashEcho(dt, playing && player.st === 'dash' && settings.motion > 0.1);
@@ -285,6 +295,7 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
     get cinematic() { return Boolean(prologue?.cinematic); },
     present(mode) {
       if (prologue?.active) prologue.stop();
+      wanted.clear();
       drive.reset();
       life.reset();
       hud.wallet(null);
@@ -297,6 +308,8 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
       presentation = 'hold';
       if (mode && prologue?.active) prologue.stop();
       if (mode) {
+        wanted.clear();
+        city.resetWalkers();
         drive.reset();
         life.reset();
         defeated = false;

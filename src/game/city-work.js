@@ -63,11 +63,11 @@ export function createWork({player,physics,scene,cast,controls,view,profile,jobs
   hide();
   let id=-1,index=0,left=0,phase=0,fight=false;
   const driving=()=>index>0 && (id===2||id===3);
-  const goal=()=>fight && id===8 ? enemies.closest?.pos.toArray() : routes[id]?.[index]?.[1];
+  const goal=()=>fight && id===8 ? enemies.closestWorker?.pos.toArray() : routes[id]?.[index]?.[1];
   const point=new T.Vector3();
   const close=()=>goal() && player.pos.distanceTo(point.fromArray(goal()))<(driving()?3:2.55);
   function cancel() {
-    if(fight) enemies.setRoster([]);
+    if(fight) enemies.setWorkRoster([]);
     player.m.riding=false;
     pack.equip(-1);
     fight=false; id=-1; index=0; jobs.reset(); hide();
@@ -94,7 +94,7 @@ export function createWork({player,physics,scene,cast,controls,view,profile,jobs
     if(id===5 || id===11&&index<2) capture(false);
     if(id===8||id===9&&!index) {
       fight=true;
-      enemies.setRoster((id===8?[-35]:[-73,-62]).map(x=>({kind:'gunner',x,y:.12,z:id===8?-30:-1})));
+      enemies.setWorkRoster((id===8?[-35]:[-73,-62]).map(x=>({kind:'gunner',x,y:.12,z:id===8?-30:-1})));
       if(id===8) return true;
     }
     phase=0;
@@ -114,7 +114,7 @@ export function createWork({player,physics,scene,cast,controls,view,profile,jobs
       if(id<0) return;
       phase=(phase+dt*.69)%1;
       if((left-=dt)<=0){cancel();hud.message('Turno encerrado • tempo esgotado');return;}
-      if(id===8&&fight&&!enemies.liveCount) finish();
+      if(id===8&&fight&&!enemies.workCount) finish();
     },
     drive(dt) {
       player.inv=Math.max(0,player.inv-dt);

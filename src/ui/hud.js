@@ -31,6 +31,8 @@ export function createHud(settings) {
   const missionName = q1('#mission-name');
   const threats = q1('#threats');
   const fieldEffect = q1('#field-effect');
+  const wanted=q1('#wanted'), stars=q1('.wanted-stars');
+  const status=wanted.querySelector('strong'), escape=wanted.querySelector('i');
   const boss = q1('#boss');
   const bossPhase = q1('#boss-phase');
   const bossFill = q1('#boss-fill');
@@ -208,6 +210,30 @@ export function createHud(settings) {
       waypoint.style.top = `${Math.max(14, Math.min(84, (0.5 - y * 0.5) * 100))}%`;
       const height = Math.abs(elevation) >= 3 ? ` · ${elevation > 0 ? '↑' : '↓'} ${Math.round(Math.abs(elevation))} m` : '';
       write(waypoint.lastElementChild, `${Math.ceil(distance)} m${height}`);
+    },
+    wanted(state,levi) {
+      const count=state?.stars??0;
+      wanted.hidden=!count && !state?.suspicious;
+      if(wanted.hidden)return;
+      if(stars.getAttribute('aria-valuenow')!==String(count)){
+        stars.setAttribute('aria-valuenow',String(count));
+        write(stars.lastElementChild,'★'.repeat(count));
+      }
+      const searching=state.searching;
+      wanted.classList.toggle('searching',searching);
+      if(!count){
+        write(status,state.pending?'DENÚNCIA':'SUSPEITA');
+        fill(escape,state.suspicionProgress);
+        return;
+      }
+      write(status,searching?'BUSCA '+Math.ceil(state.remaining)+'s':count===5?'LEVI FERAS':'PROCURADO');
+      fill(escape,state.escapeProgress);
+      if(levi?.hunter && levi.hp>0){
+        boss.hidden=false;
+        fill(bossFill,levi.hp/levi.mhp);
+        write(bossPhase,'FASE '+levi.phase);
+        write(q1('#boss-name'),levi.spec.name.toUpperCase());
+      }
     },
     objective(data) {
       if (!data) return;

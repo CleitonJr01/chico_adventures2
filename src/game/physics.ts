@@ -115,12 +115,13 @@ export function createPhysics(layout: ArenaLayout) {
   }
 
   // Probe the whole chassis, leaving clearance for the curb and the wheels.
-  function chassis(width: number, height: number, length: number) {
+  function chassis(width: number, height: number, length: number, ownHandle?: number) {
+    const own = ownHandle === undefined ? undefined : world.getCollider(ownHandle);
     const hull = new RAPIER.Cuboid(width/2, (height-.23)/2, length/2);
     return (at: Vector3, yaw: number) => {
       origin.copy(at).y += (height+.23)/2;
       const rotation={x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)};
-      return world.intersectionWithShape(origin, rotation, hull, solidOnly, characterGroups)?.handle;
+      return world.intersectionWithShape(origin, rotation, hull, solidOnly, characterGroups, own)?.handle;
     };
   }
 

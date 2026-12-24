@@ -29,9 +29,9 @@ function polish(geometry) {
 }
 
 // Bake trim into the existing skinned draw, once per source, before cloning pedestrians.
-export function finishCharacter(mesh,kind) {
+export function finishCharacter(mesh,kind,outfit) {
   const geometry=mesh.geometry;
-  polish(geometry);
+  if(!outfit)polish(geometry);
   const add=[];
   const cream=0xffefcc, ink=0x211933, gold=0xffc43b, rose=0xd83447;
   function shape(bone,geo,color,x,y,z,angle=0) {
@@ -42,14 +42,15 @@ export function finishCharacter(mesh,kind) {
     shape(bone,new T.BoxGeometry(w,h,d),color,x,y,z,angle);
   }
   function gem(bone,color,x,y,z,w,h,d){
-    shape(bone,new T.SphereGeometry(1,8,5).scale(w,h,d),color,x,y,z);
+    shape(bone,new T.SphereGeometry(1,outfit?20:8,outfit?12:5).scale(w,h,d),color,x,y,z);
   }
   function band(bone,color,x,y,z,w,h,d,angle=0) {
-    shape(bone,new T.CylinderGeometry(1,1,h,12).scale(w,1,d),color,x,y,z,angle);
+    shape(bone,new T.CylinderGeometry(1,1,h,outfit?32:12).scale(w,1,d),color,x,y,z,angle);
   }
   const hero=kind==='chico', boss=kind==='levi';
   const civil=['menino','menina','adulto','adulta','idoso','idosa'].includes(kind);
-  if(uniformKinds.includes(kind))dressUniform(kind,{band,plaque,gem});
+  if(outfit)outfit({band,plaque,gem,shape});
+  else if(uniformKinds.includes(kind))dressUniform(kind,{band,plaque,gem,shape});
   else if(hero||boss){
     for(const s of [-1,1]){
       const leg=s>0?8:10,arm=s>0?4:6;
@@ -88,7 +89,6 @@ export function finishCharacter(mesh,kind) {
       for(const y of [.44,.477])gem(1,gold,0,y,.114,.008,.008,.004);
     }
   } else if(civil){
-    const accent=kind==='adulto'?0x9be0c2:0xffdeb2;
     if(kind!=='menino'){
       for(const s of [-1,1]){
         gem(2,0xfffaf4,s*.054-.004,.791,.152,.006,.008,.003);
@@ -98,15 +98,9 @@ export function finishCharacter(mesh,kind) {
     }
     for(const s of [-1,1]){
       band(s>0?8:10,0x272337,s*.105,.014,.029,.074,.018,.096);
-      band(s>0?4:6,accent,s*.202,.435,.008,.046,.014,.049,s*.22);
     }
     if(kind==='adulta'||kind==='menina'){
-      for(const s of [-1,1])gem(2,gold,s*.167,.703,.045,.014,.025,.012);
-      band(0,accent,0,.369,0,.121,.02,.093);
-      gem(1,gold,0,.529,.092,.015,.018,.007);
-    }else{
-      plaque(1,accent,.068,.504,.082,.056,.011,.012);
-      for(const y of [.458,.499,.542])gem(1,cream,0,y,.092,.006,.006,.004);
+      for(const s of [-1,1])gem(2,gold,s*.167,.703,.045,.014,.024,.012);
     }
   } else if(['dora','nox'].includes(kind)){
     for(const s of [-1,1]){

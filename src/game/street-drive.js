@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {createCastRig,animRig} from './rig';
+import {createCastRig} from './rig';
 import {createCarEntry,pullDuration} from './car-entry';
 import {inRiver} from './river';
 
@@ -49,7 +49,7 @@ export function createStreetDrive({scene,cast,city,player:p,physics,controls,fx,
     fire.add(ember);return ember;
   });
   scene.add(fire); fire.visible=false;
-  const parked=new Set(),fallen=new Set(),hits=new Set();
+  const parked=new Set(),hits=new Set();
   const start=new T.Vector3(),stepOut=new T.Vector3(),next=new T.Vector3(),local=new T.Vector3(),impact=new T.Vector3();
   const entry=createCarEntry(driver,physics,fx,audio);
   const stance=new T.Vector3(),out=new T.Vector3();
@@ -156,27 +156,7 @@ export function createStreetDrive({scene,cast,city,player:p,physics,controls,fx,
     p.grounded=false;p.st='free';p.jumps=1;
     car=null;phase='';speed=turn=0;
   }
-  function fling(body){
-    const g=body.rig.g;
-    body.tumble={time:0,origin:g.position.clone(),velocity:p.vel.clone().multiplyScalar(.41)};
-    if(body.phone)body.phone.visible=false;
-    fallen.add(body);
-    audio.play('block');
-  }
   function debris(dt){
-    for(const body of fallen){
-      const a=body.tumble,g=body.rig.g;
-      a.time+=dt;
-      const t=Math.min(1,a.time/.72);
-      next.copy(a.origin).addScaledVector(a.velocity,t*.72);
-      if(physics.freeToStand(next)){g.position.x=next.x;g.position.z=next.z;}
-      g.position.y=a.origin.y+4.8*t*(1-t)+.26*t;
-      const recover=smoothstep(a.time,1.4,2.1);
-      g.rotation.x=1.49*t*(1-recover);
-      g.position.y-=.26*recover;
-      animRig(body.rig,{mode:'hurt',air:t<1,vy:5-10*t,spd:0},dt);
-      if(a.time>2.1){body.tumble=null;fallen.delete(body);g.rotation.x=0;body.wait=.5;}
-    }
     if(blast>0){
       blast=Math.max(0,blast-dt);fire.visible=blast>0;
       const t=1-blast/1.25;
@@ -225,7 +205,7 @@ export function createStreetDrive({scene,cast,city,player:p,physics,controls,fx,
         p.pos.lerpVectors(start,stance,smoothstep(age,0,.32)).addScaledVector(out,.43*lean);
         p.pos.lerp(g.position,smoothstep(age,1.4,1.94));
         p.yaw-=side*.44*lean;
-        if(age-dt<.93&&age>=.93)audio.play('lunge');
+        if(age-dt<.93&&age>=.93){audio.play('lunge');city.stolen();}
       }else if(enter)p.pos.lerpVectors(start,stepOut,smoothstep(t,0,.34)).lerp(g.position,smoothstep(t,.34,.88));
       else p.pos.lerpVectors(g.position,stepOut,smoothstep(t,.08,.8));
       if(t===1){
@@ -250,7 +230,7 @@ export function createStreetDrive({scene,cast,city,player:p,physics,controls,fx,
         car.integrity=Math.max(0,car.integrity-crashDamage(speed));
         if(obstacle!==undefined)physics.hitProp?.(obstacle);
         const other=city.vehicles.find(v=>v.hitbox.handle===obstacle);
-        if(other){other.speed=0;other.struckAt=0;}
+        if(other){other.speed=0;other.struckAt=0;city.collision();}
         feedback.glitch=.23;lock=.42;
         impact.set(0,.7,Math.sign(speed)*d/2).applyAxisAngle(up,yaw).add(g.position);
         fx.burst(impact.x,impact.y,impact.z,13,fx.SM2);
@@ -270,7 +250,7 @@ export function createStreetDrive({scene,cast,city,player:p,physics,controls,fx,
       return Math.abs(local.x)<w/2+.28&&Math.abs(local.z)<d/2+.32&&Math.abs(local.y)<1.45;
     };
     if(Math.abs(speed)>3){
-      for(const b of city.walkers)if(!b.tumble&&b.rig.g.visible&&touches(b.rig.g.position))fling(b);
+      for(const b of city.walkers)if(b.hp && !b.reaction && b.rig.g.visible && touches(b.rig.g.position))city.runOver(b,Math.abs(speed));
     }
     for(const e of enemies){
       if(!e.active||!touches(e.pos)){hits.delete(e);continue;}
@@ -303,8 +283,13 @@ export function createStreetDrive({scene,cast,city,player:p,physics,controls,fx,
     if(car)release(false);
     for(const v of parked){v.claimed=v.wreck=false;v.integrity=100;v.hitbox.set(v.group.position,0,false);}
     parked.clear();hits.clear();entry.stop();fire.visible=false;blast=0;
-    for(const b of fallen){b.rig.g.position.copy(b.tumble.origin);b.rig.g.rotation.x=0;b.tumble=null;}
-    fallen.clear();
   }
-  return {interact,step,draw,reset};
+  function damage(amount){
+    if(!car || phase!=='drive' || lock>0)return;
+    car.integrity=Math.max(0,car.integrity-amount);
+    lock=.45;
+    fx.burst(p.pos.x,p.pos.y+.85,p.pos.z,6,fx.SM2);
+    if(!car.integrity)explode();
+  }
+  return {interact,step,draw,reset,damage};
 }

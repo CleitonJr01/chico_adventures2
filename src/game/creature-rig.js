@@ -113,6 +113,18 @@ export function createCreatureRig(kind, scene) {
       if (jaw) jaw.rotation.x = wind ? wind * 0.68 : 0.12;
       for (const { leg, side, phase } of legs)
         leg.rotation.y = Math.min(0.4, speed * 0.06) * Math.sin(phase + clock * 16) * side;
+      if(kind==='gecko' && enemy.hp>0) {
+        const bite=enemy.pattern==='bite';
+        const elapsed=enemy.t-enemy.wind;
+        const snap=(bite || enemy.pattern==='pounce') && elapsed>=0
+          ? Math.sin(Math.PI*Math.min(1,elapsed/.21)) : 0;
+        const flight=enemy.grounded?0:Math.max(-1,Math.min(1,enemy.vel.y/9));
+        body.position.y+=.14*snap-.21*wind;
+        body.rotation.x+=.28*snap-.4*flight;
+        tail.rotation.x=.46*wind-.55*snap+.3*flight;
+        if(jaw) jaw.rotation.x=.11+.68*wind-.1*snap;
+        for(const {leg,side} of legs) leg.rotation.z=side*(.4*wind-.51*Math.abs(flight));
+      }
       body.scale.setScalar(enemy.flash > 0.07 ? 1.05 : 1);
     },
   };

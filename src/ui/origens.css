@@ -319,3 +319,27 @@ body:has(#npc-dialog:not([hidden])) :is(#scan, #game-fade[data-fading]) { z-inde
   #game-hud{--radar-size:84px;--radar-edge:8px}
   #radar:not([hidden]) + .style-meter .small-label{display:none}
 }
+
+#wanted {
+  position:absolute;
+  right:var(--radar-edge);
+  top:calc(var(--radar-edge) + var(--radar-size) + 58px);
+  width:var(--radar-size);
+  padding:5px 0 0;
+  background:#17122cf5;
+  text-align:center;
+  color:#ffd35d;
+}
+.wanted-stars {
+  position:relative;
+  margin:auto;
+  width:max-content;
+  font:700 calc(var(--radar-size) * .16)/1.15 sans-serif;
+  letter-spacing:.025em;
+  color:#555069;
+}
+.wanted-stars b{position:absolute;left:0;top:0;color:#ffcf53;text-shadow:0 0 8px #ff9f304a}
+#wanted strong{display:block;font:800 clamp(9px,1.4vh,13px)/1.65 var(--mono);letter-spacing:.06em}
+#wanted i{display:block;background:currentColor;height:3px}
+#wanted.searching, #wanted.searching b{color:#84f7ea}
+@media(max-height:460px){#wanted{top:calc(var(--radar-edge) + var(--radar-size) + 44px)}}

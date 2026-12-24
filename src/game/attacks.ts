@@ -298,7 +298,7 @@ export const chargedAttack: Attack = {
   armor: true,
   dur: 0.531,
   hs: 0.153,
-  he: 0.261,
+  he: 0.37,
   ch: 0.396,
   dmg: 31,
   kb: 16,

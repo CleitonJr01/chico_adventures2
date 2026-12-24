@@ -46,13 +46,13 @@ O **Rádio** já vem com quatro temas instrumentais originais. Em **Adicionar m�
 | Ação | Teclado e mouse | Controle padrão |
 | --- | --- | --- |
 | Mover | WASD | Analógico esquerdo |
-| Girar a câmera | Segure o botão direito e mova o mouse | Analógico direito |
+| Girar a câmera | Mova o mouse com o cursor travado (Esc para liberar) | Analógico direito |
 | Andar | Alt e WASD | Inclinar levemente o analógico esquerdo |
 | Pular de novo no ar ou saltar da parede | Espaço | A |
 | Esquiva direcional | C e uma direção | B e analógico esquerdo |
 | Rolamento após uma queda alta | C ou Ctrl antes de pousar | B ou RT antes de pousar |
 | Atacar | J ou clique esquerdo | X |
-| Golpe forte ou carregado | K, solte para atacar | Y |
+| Golpe forte ou carregado | K ou botão direito, segure e solte para carregar | Y |
 | Aparar | R | LT |
 | Fixar e trocar de alvo | Q e E | LB e Back |
 | Dash | Shift | RB |
@@ -76,6 +76,16 @@ Aperte o próximo golpe durante a animação para preparar a continuação. Acer
 A esquiva respeita a direção do comando e mantém o inimigo fixado como alvo. Com o direcional neutro, Chico recua. Esquive logo antes do impacto ou acerte o parry para encurtar a espera e ganhar bônus no primeiro acerto do revide.
 
 O modo retrô começa em 360p com dithering e CRT. F2 alterna CRT, F3 alterna a resolução retrô e F4 alterna a paleta. O menu permite ajustar som, câmera e efeitos e remapear o teclado.
+
+## Perseguição em Itabuna City
+
+Na cidade livre, agressões, atropelamentos, danos a carros e roubos de veículos chamam os capangas. Pedestres podem morrer nos confrontos. Derrubar um perseguidor também aumenta o nível de procura. As estrelas aparecem abaixo do radar.
+
+Uma infração leve soma 1 ponto. Roubar um carro ou matar um pedestre soma 2. Antes da primeira estrela, a suspeita some após 20 segundos sem infrações se o total ficar abaixo de 4 pontos. Ao chegar a 4 pontos, a denúncia leva 4 segundos para chamar os capangas. As próximas estrelas exigem 10, 20, 36 e 60 pontos acumulados, com pelo menos 6 segundos entre níveis.
+
+A primeira estrela traz dois perseguidores. Guardas e atiradores entram aos poucos. Na quinta estrela, Levi Feras lidera um grupo de oito inimigos. Para perder uma estrela, fique fora de vista por 18, 25, 33, 42 ou 55 segundos, conforme o nível atual. O contador abaixo do radar reinicia quando Chico é visto ou comete outra infração. A fuga completa a partir de cinco estrelas leva 2 min 53 s sem ser visto.
+
+Ao fugir de carro, Chico atrai um carro de capangas nos níveis 1 e 2, dois nos níveis 3 e 4 e três no nível 5. Eles seguem o último trajeto visto, podem bater no carro de Chico e retomam a perseguição a pé quando ele sai. Vencer Levi ou ser derrotado encerra a perseguição.
 
 ## Desenvolvimento
 

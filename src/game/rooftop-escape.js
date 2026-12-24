@@ -1,10 +1,10 @@
-import { escapeCourse, makeScaffolds } from './escape-course';
+import { convoy, escapeCourse, horde, reinforcement } from './escape-course';
 import { smoothstep } from '../engine/math';
 import { animRig } from './rig';
 import { createVehicleWorkshop } from './vehicle-models';
 
 const chaseStart = [-29,.14,41.35];
-const gang = [-39,-32,-25].map(x=>({kind:'gunner',x,z:38.8}));
+
 const roofLines = [
   {speaker:'ChicoNerd',text:'Ufa. Se você quiser, na volta eu te carrego também.'},
   {speaker:'Nami',text:'Essas suas brincadeiras sacanas acabam aqui, Chico! Mais um oba-oba contigo e o Levi Fera 007 me mata!'},
@@ -17,10 +17,10 @@ const vow = [
   {speaker:'ChicoNerd',role:'YouTube • Gravando',text:'Fala, galera! Voltamos às avaliações de filmes pornôs. Hoje o cenário é externo… e, se alguém quiser namorar, o link tá na descrição.'},
 ];
 
-export function createRooftopEscape({scene,set,physics,layout,camera,player,placePlayer,enemies,hud,controls,audio,settings,fx,onScene,onComplete,guideTo}) {
+export function createRooftopEscape({scene,set,layout,camera,player,placePlayer,enemies,hud,controls,audio,settings,fx,onScene,onComplete,guideTo}) {
   const hero=player.m, nami=set.nami;
   const workshop=createVehicleWorkshop();
-  const cars=gang.map(({x})=>{
+  const cars=convoy.map(({x})=>{
     const car=workshop.create({model:'suv',size:[2,1.65,4.7],color:0x231c35});
     car.rotation.y=Math.PI/2;
     car.position.set(x,0,36.8);
@@ -29,30 +29,34 @@ export function createRooftopEscape({scene,set,physics,layout,camera,player,plac
     return car;
   });
   const {ladder,cable,stops}=escapeCourse(layout);
-  const scaffolds=makeScaffolds(scene,physics,stops);
+  let pursuit=0, arrivals=0;
   const {x,h:y,z,w}=stops.at(-1);
   const edge=x+w/2;
   const key=a=>controls.code(a).replace(/^(Key|Digit)/,'').replace(/(Left|Right)$/,'');
   let remaining=0, rode=false, climbed=false;
   const target=()=>stage===0 ? ladder.foot : stage===2 && !rode && player.st!=='grind' ? cable.end : stops[stage].at;
   let phase=null,time=0,stage=0,phone=false,impact=false;
+  const timeLimit=()=>stage===0 ? 15 : stage===2 ? 16 : 10;
   function enter(next) { phase=next; time=0; impact=false; }
   function resetRun() {
     onScene();
     player.freestyle=true;
-    scaffolds(true);
+    player.fleeing=true;
+    pursuit=stage?1.25:5;
+    arrivals=0;
     rode=climbed=false;
-    remaining=stage===0 ? 30 : stage===2 ? 24 : 16;
+    remaining=timeLimit();
     const from=stage ? stops[stage-1].at : chaseStart;
     const to=target();
     placePlayer(from,Math.atan2(to[0]-from[0],to[2]-from[2]));
-    enemies.setRoster(gang,0,{speed:1,damage:.6,health:1});
+    enemies.setRoster(horde,0,{speed:1,damage:.55,health:1,attackDelay:stage?0:3.5});
+    hud.message(stage?'CONTINUE PELOS TELHADOS':'ELES NÃO PARAM DE VIR • CORRA!');
     enter('run');
     hud.prologue('fight');
   }
   function rooftop() {
     onScene();
-    scaffolds(false);
+    player.fleeing=false;
     enter('slap');
     enemies.setRoster([]);
     guideTo(null);
@@ -69,17 +73,13 @@ export function createRooftopEscape({scene,set,physics,layout,camera,player,plac
   function runHud(now) {
     const jump=key('jump'),dash=key('dash');
     const lessons=[
-      ['Fuja das cobaias de Levi 007',`${key('interact')} / R3 na escada amarela • ${key('fwd')} para subir`],
+      ['Fuja dos capangas de Levi 007',`${key('interact')} / R3 na escada amarela • ${key('fwd')} para subir`],
       ['Salte para a laje ao lado',`${jump} / A • Pule de novo no ar para ganhar altura`],
       rode || player.st==='grind' ? ['Desça pelo cabo','Solte a direção e deixe o cabo levar você até a laje']
         : ['Grind no cabo',`Corra até o cabo e aperte ${key('slide')} / RT na borda`],
       ['Mude de direção',`Salte para a outra laje • ${dash} / RB no ar dá impulso`],
-      ['Alcance o andaime',`Tome distância e use ${jump} duas vezes`],
-      ['Suba na plataforma estreita',`Pule duas vezes • Solte a direção para frear no ar`],
-      ['Salte na diagonal',`Ajuste a direção no ar antes de usar ${dash} / RB`],
-      ['Volte aos telhados','Mire na laje e freie antes de tocar o chão'],
-      ['Atravesse a passarela','Alinhe-se com a ponte estreita e corra até a laje'],
-      ['Despiste os capangas',`Salte na borda com ${jump} / A e alcance a última laje`],
+      ['Atravesse a rua pelo alto',`Salte correndo • Use ${dash} / RB no alto e solte a direção`],
+      ['Despiste a horda',`Vire à direita e salte para a última laje com ${jump} / A`],
     ];
     const [title,lesson]=lessons[stage];
     const hint=player.st==='hang' ? `${jump} / A • Puxe o corpo para a borda`:
@@ -122,7 +122,7 @@ export function createRooftopEscape({scene,set,physics,layout,camera,player,plac
     nami.rotation.z=-.18*Math.sin(Math.PI*t);
     const motion=window.matchMedia('(prefers-reduced-motion: reduce)').matches?0:settings.motion;
     const follow=smoothstep(motion/.5);
-    camera.position.set(edge+4.6,5.5+(1.1+height*(1-.55*motion)-5.5)*follow,z+14-8.5*follow);
+    camera.position.set(edge+2,5.5+(1.1+height*(1-.55*motion)-5.5)*follow,z+10-4.5*follow);
     camera.lookAt(edge+(nami.position.x-edge)*follow,5.5+(height+.92-5.5)*follow,z);
     if(t===1 && !impact) {
       impact=true;
@@ -139,15 +139,16 @@ export function createRooftopEscape({scene,set,physics,layout,camera,player,plac
       enter('convoy');
       onScene();
       phone=false;
+      player.fleeing=true;
       set.activate(false);
       scene.add(nami);
-      enemies.setRoster(gang);
+      enemies.setRoster(horde);
       enemies.hideActors();
       for(const car of cars) car.visible=true;
       audio.play('alarm');
     },
     stop() {
-      scaffolds(false);
+      player.fleeing=false;
       enter(null);
       for(const car of cars) car.visible=false;
       nami.visible=true;
@@ -160,6 +161,12 @@ export function createRooftopEscape({scene,set,physics,layout,camera,player,plac
       if(phase==='run') {
         const p=player.pos;
         remaining-=dt;
+        pursuit-=dt;
+        if(pursuit<=0) {
+          const spawn=reinforcement(stops,stage,arrivals++,p);
+          if(spawn) enemies.reinforce(spawn);
+          pursuit=stage ? 1.35 : 1.8;
+        }
         const stop=stops[stage];
         if(stage===0 && player.st==='climb' && player.grip?.foot===ladder.foot) climbed=true;
         if(stage===2 && player.st==='grind' && player.rail?.progress<.38 && player.rail.sign===-1 &&
@@ -170,7 +177,7 @@ export function createRooftopEscape({scene,set,physics,layout,camera,player,plac
         const missedLadder=stage===0 && landed && !climbed;
         if(defeated || remaining<=0 || missedLadder || missedCable || (stage>0 && p.y<3) ||
             Math.hypot(p.x-stop.x,p.z-stop.z)>34) {
-          const reason=missedLadder?'USE A ESCADA':missedCable?'USE O CABO':remaining<=0?'TEMPO ESGOTADO':defeated?'PEGO PELAS COBAIAS':'QUEDA';
+          const reason=missedLadder?'USE A ESCADA':missedCable?'USE O CABO':remaining<=0?'TEMPO ESGOTADO':defeated?'PEGO PELOS CAPANGAS':'QUEDA';
           resetRun();
           hud.message(`${reason} • RETOME A FUGA`);
           return false;
@@ -178,8 +185,9 @@ export function createRooftopEscape({scene,set,physics,layout,camera,player,plac
         if(landed) {
           audio.play('checkpoint');
           stage++;
+          pursuit=.85;
           if(stage===stops.length) rooftop();
-          else remaining=stage===2 ? 24 : 16;
+          else remaining=timeLimit();
         }
         return phase==='run';
       }
@@ -202,11 +210,11 @@ export function createRooftopEscape({scene,set,physics,layout,camera,player,plac
           hero.g.position.set(-27,.14,49.5-8.15*smoothstep(time/2.25));
           hero.g.rotation.set(0,Math.PI,0);
           animRig(hero,{mode:'free',spd:5,air:false,vy:0,tw:1},dt);
-          cars.forEach((car,i)=>{car.position.x=gang[i].x-16*(1-smoothstep((time-i*.13)/1.25));});
+          cars.forEach((car,i)=>{car.position.x=convoy[i].x-16*(1-smoothstep((time-i*.13)/1.25));});
           if(time>1.45) enemies.draw(dt,1);
           camera.fov=61;
-          camera.position.set(-33,3.5,46);
-          camera.lookAt(-32,1,37);
+          camera.position.set(-35,5.2,52);
+          camera.lookAt(-38,1,37);
         } else runHud(now);
         nami.visible=hero.g.visible;
         hero.g.localToWorld(nami.position.set(.29,.39,-.36));

@@ -273,6 +273,22 @@ def machine(kind):
         for sign in (-1,1): m.bead('head',sign*.11,.825,-.017,.036,.069,.031,key,6)
     return m
 
+class CivilianMesh(Mesh):
+    """Paint regions survive changes to lighting, skin tones and triangulation."""
+    def __init__(self, regions):
+        super().__init__()
+        self.regions = regions
+        self.fabric = []
+
+    def triangle(self, a, b, c, joint, tint, shade=1):
+        start = len(self.colors)
+        super().triangle(a, b, c, joint, tint, shade)
+        self.fabric.extend([self.regions.get(tint, 0)] * ((len(self.colors)-start)//4))
+
+    def loft(self, joint, rings, tint, sides=10, flare=.10):
+        super().loft(joint, rings, tint, sides*2, flare*.38)
+
+
 def civilian(kind):
     profiles = {
         'menino': ('#d82724', '#2852a2', '#4d240e', '#ffb554', '#cc272a', 'shorts'),
@@ -286,41 +302,44 @@ def civilian(kind):
     young = kind in ('menino', 'menina')
     older = kind in ('idoso', 'idosa')
     elder_man = kind == 'idoso'
-    m = Mesh()
+    # 0 keeps the original colour. 1–5 are shirt, trousers/skirt, skin, hair and bun.
+    m = CivilianMesh({shirt:1, bottom:2, skin:3, hair:4, '#b8afa7':5, '#803245':5})
     ivory, eye = '#f1e3ce', '#201626'
     shoulders = .129 if young else .145
-    m.loft('torso', [(.352,0,0,.105,.075),(.436,0,0,.114,.09),(.54,0,0,shoulders,.078),
-                    (.607,0,0,.092,.063)], shirt, 8)
-    m.loft('torso', [(.55,0,.009,.055,.059),(.644,0,.009,.057,.052)], skin, 7)
-    if kind in ('adulto', 'idoso', 'idosa'):
-        collar = '#d9c7a9' if older else '#1c5b47'
-        for sign in (-1, 1):
-            front = (sign*.078,.548,.084)
-            top = (sign*.055,.599,.068)
-            left, right = (top, front) if sign < 0 else (front, top)
-            m.triangle((0,.561,.081), left, right, 'torso', collar)
-        if older:
-            for y in (.477, .51):
-                m.panel('torso', 0, y, .092, .013, .015, '#e3c6a5')
-
-    m.loft('hips', [(.304,0,0,.112,.071),(.367,0,0,.117,.082)], bottom, 8)
+    # Shared seam positions with pedestrian-models.js. Overlap the waistband
+    # and roll the hem inward so the torso stays closed during a stride.
+    m.loft('torso', [(.332,0,0,.101,.073),(.363,0,0,.115,.084),
+                    (.395,0,0,.112,.085),(.436,0,0,.116,.09),
+                    (.494,0,0,shoulders-.009,.091),(.54,0,0,shoulders,.085),
+                    (.579,0,0,shoulders-.013,.077),(.605,0,0,.087,.063),
+                    (.612,0,0,.063,.055)], shirt, 10)
+    m.loft('torso', [(.58,0,.009,.055,.055),(.644,0,.009,.057,.052)], skin, 8)
+    m.loft('torso', [(.596,0,.004,.089,.066),(.61,0,.004,.076,.064),
+                     (.614,0,.004,.059,.059)], ivory, 10)
+    m.loft('torso', [(.365,0,0,.117,.086),(.378,0,0,.116,.087)], shirt, 10)
+    m.loft('hips', [(.292,0,0,.098,.067),(.323,0,0,.12,.08),(.367,0,0,.117,.082)], bottom, 10)
     if clothes == 'skirt':
-        m.loft('hips', [(.203,0,0,.14,.104),(.273,0,0,.12,.086),(.377,0,0,.109,.076)], bottom, 8)
+        m.loft('hips', [(.203,0,0,.171,.128),(.219,0,0,.169,.126),(.273,0,0,.151,.11),
+                       (.337,0,0,.125,.088),(.367,0,0,.12,.085)], bottom, 12)
+        m.loft('hips', [(.205,0,0,.172,.129),(.212,0,0,.171,.128)], ivory, 12)
 
     for sign, side in ((1,'L'),(-1,'R')):
         shoulder, elbow, hand = 's'+side, 'e'+side, 'h'+side
         hip, knee = 'hp'+side, 'kn'+side
         sleeve = '#b5a28c' if elder_man else shirt
-        sleeve_end = .474 if older else .518
-        m.loft(shoulder, [(sleeve_end,sign*.166,0,.05,.048),(.566,sign*.143,0,.063,.056),
-                          (.604,sign*.134,0,.043,.04)], sleeve, 7)
+        sleeve_end = .48 if older else .513
+        m.loft(shoulder, [(sleeve_end,sign*.17,0,.054,.053),(.546,sign*.158,0,.061,.06),
+                          (.578,sign*.143,0,.063,.057),(.599,sign*.134,0,.047,.043),
+                          (.606,sign*.124,0,.029,.025)], sleeve, 8)
+        m.loft(shoulder, [(sleeve_end,sign*.17,0,.056,.055),
+                          (sleeve_end+.012,sign*.168,0,.057,.056)], ivory, 8)
         m.loft(elbow, [(.391,sign*.207,.008,.037,.044),(.467,sign*.18,0,.045,.047),
                        (sleeve_end+.017,sign*.166,0,.047,.047)], skin, 7)
         m.bead(hand, sign*.207, .392, .015, .048, .042, .043, skin, 6)
         lower = bottom if clothes == 'pants' else skin
         if clothes == 'skirt':
             m.loft(hip, [(.17,sign*.085,0,.051,.049),(.204,sign*.084,0,.053,.052),
-                         (.232,sign*.077,0,.039,.041)], skin, 7)
+                         (.25,sign*.077,0,.045,.044),(.33,sign*.07,0,.041,.043)], skin, 7)
         else:
             m.loft(hip, [(.17,sign*.085,0,.054,.049),(.253,sign*.085,0,.067,.06),
                          (.343,sign*.072,0,.068,.071)], bottom, 7)
@@ -333,12 +352,13 @@ def civilian(kind):
         m.loft(knee, [(0,sign*.105,.03,.069,.089),(.022,sign*.105,.033,.073,.095),
                       (.041,sign*.105,.02,.065,.086)], ivory if young else shoes, 8)
         m.loft(knee, [(.035,sign*.105,.036,.071,.092),(.065,sign*.105,.033,.065,.083),
-                      (.092,sign*.101,.009,.046,.056)], shoes, 8)
+                      (.079,sign*.102,.023,.058,.075),(.092,sign*.101,.009,.046,.056)], shoes, 8)
 
     # Angular face with room for ears, hairlines and the tall eyes from the civilian sheet.
     head_width = .166 if young else .158
     m.loft('head', [(.604,0,.018,.066,.07),(.657,0,.025,.138,.099),
-                    (.722,0,.02,head_width,.127),(.838,0,.017,head_width,.121),
+                    (.686,0,.022,head_width-.005,.115),(.722,0,.02,head_width,.127),
+                    (.781,0,.02,head_width+.004,.128),(.838,0,.017,head_width,.121),
                     (.908,0,.005,.112,.095),(.931,0,0,.078,.062)], skin, 8, .045)
     for sign in (-1, 1):
         m.bead('head', sign*.148, .728, -.005, .035, .032, .037, skin, 6)
@@ -353,10 +373,13 @@ def civilian(kind):
     m.loft('head', [(.682 if long_hair else .74,0,-.059,.095,.071),
                     (.793,0,-.038,.156,.096),(.88,0,-.017,.173,.13),
                     (.95,0,-.01,.142,.108),(.98,0,-.02,.068,.067)], hair, 7, .07)
-    for x0, x1, y in [(-.16,-.105,.795),(-.113,-.043,.842),(-.052,.035,.812),(.028,.102,.855),(.085,.168,.791)]:
-        # Each lock narrows to its own point instead of forming a uniform fringe.
-        m.quad((x0,.923,.086),(x0*.71+ x1*.29,y,.146),
-               (x1,.874,.135),(x1,.942,.078),'head',hair)
+    # Join the fringe to a continuous crown and curve it around the temples.
+    m.loft('head', [(.864,0,.011,.173,.136),(.90,0,.008,.162,.136),
+                    (.946,0,.003,.137,.108),(.977,0,0,.076,.069)], hair, 10)
+    for x, y in [(-.138,.795),(-.08,.842),(-.016,.822),(.055,.845),(.125,.799)]:
+        z = .147 * sqrt(1-(x/.18)**2)
+        m.loft('head', [(y,x-.009,z,.003,.004),(y+.033,x,z-.005,.022,.013),
+                        (.874,x+.005,z-.017,.044,.028),(.919,x*.85,z-.043,.039,.03)], hair, 5)
     if kind == 'menina':
         m.bead('head', -.153, .878, -.096, .041, .037, .038, '#f756bd', 6)
         m.loft('head', [(.646,-.20,-.08,.021,.039),(.719,-.216,-.103,.054,.048),
@@ -408,6 +431,8 @@ def save(models=None, output=OUT, bones=BONES):
             'JOINTS_0':accessor(model.joints,5121,'B',vertices,'VEC4'),
             'WEIGHTS_0':accessor([255,0,0,0]*vertices,5121,'B',vertices,'VEC4',normalized=True),
         })
+        if isinstance(model, CivilianMesh):
+            primitive['attributes']['_FABRIC'] = accessor(model.fabric,5121,'B',vertices,'SCALAR')
         model_index=len(root['nodes'])
         root['scenes'][0]['nodes'].append(model_index)
         root['nodes'].append(dict(name=kind,children=[model_index+1,model_index+2]))

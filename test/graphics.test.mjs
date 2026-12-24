@@ -1,7 +1,7 @@
 import test,{before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {Box3} from 'three';
+import {Box3,Group,Scene,PerspectiveCamera,Vector3} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {createServer} from 'vite';
 import {finishCharacter} from '../src/game/model-finish.js';
@@ -101,45 +101,62 @@ test('mochila única do Chico da ficha acompanha o tronco nos 12 empregos',async
   assert.equal(pack.group.visible,false);
 });
 
-test('escada, cabo e três andaimes do prólogo têm apoio e desligam juntos',async()=>{
-  const {escapeCourse,makeScaffolds}=await vite.ssrLoadModule('/src/game/escape-course.js');
+test('fuga usa seis prédios reais, com escada, cabo e saltos alcançáveis',async()=>{
+  const {escapeCourse,horde,reinforcement}=await vite.ssrLoadModule('/src/game/escape-course.js');
   const {createPlannedCity}=await vite.ssrLoadModule('/src/game/planned-city.ts');
-  const {ladder,cable,stops}=escapeCourse(createPlannedCity());
-  assert.equal(stops.length,10);
+  const layout=createPlannedCity();
+  const {ladder,cable,stops}=escapeCourse(layout);
+  assert.equal(stops.length,6);
+  assert.deepEqual(new Set(horde.map(e=>e.kind)),new Set(['guard','pursuer','gunner']));
+  assert.ok(horde.every(e=>Math.hypot(e.x+29,e.z-41.35)>10));
+  for(const [i,b] of stops.entries()){
+    assert.ok(layout.cityPlan.buildings.some(r=>r.x===b.x && r.z===b.z && r.h===b.h));
+    if(!i)continue;
+    const prev=stops[i-1];
+    const spawn=reinforcement(stops,i,0,b);
+    assert.ok(Math.abs(spawn.x-prev.x)<prev.w/2 && Math.abs(spawn.z-prev.z)<prev.d/2);
+    if(i===2)continue;
+    const gap=Math.hypot(Math.max(0,Math.abs(b.x-prev.x)-(b.w+prev.w)/2),
+      Math.max(0,Math.abs(b.z-prev.z)-(b.d+prev.d)/2));
+    assert.ok(gap<9 && b.h-prev.h<1);
+  }
   for(const [at,i] of [[ladder.exit,0],[cable.end,1],[cable.start,2]]){
     const {x,h,z,w,d}=stops[i];
     assert.ok(Math.abs(x-at[0])<=w/2+.2 && Math.abs(z-at[2])<=d/2+.2 && Math.abs(h-at[1])<1.5);
   }
-  const enabled=new Set();
-  let mesh;
-  const toggle=makeScaffolds({add:m=>mesh=m},{solidBox:()=>({set(at,yaw,on){if(on)enabled.add(at);else enabled.delete(at)}})},stops);
-  toggle(true);
-  assert.equal(enabled.size,3);
-  assert.ok(mesh.visible);
-  toggle(false);
-  assert.equal(enabled.size,0);
-  assert.ok(!mesh.visible);
+
 });
 
 test('Lia e cobaias 007 compartilham os ossos civis sem repintar os moradores',async()=>{
   const {createUniformSource,uniformKinds}=await import('../src/game/hooded-rig.js');
   const source=await asset('civis');
   const actors=new Map(source.children.map(root=>[root.name,root]));
+  const widths={};
   for(const kind of uniformKinds){
     const civilian=actors.get(kind==='lia'?'adulta':'adulto').getObjectByProperty('isSkinnedMesh',true);
     const colors=civilian.geometry.attributes.color.array.slice();
+    const positions=civilian.geometry.attributes.position.array.slice();
+    const inverse=civilian.skeleton.boneInverses.map(m=>m.clone());
     const root=createUniformSource(actors,kind);
     const mesh=root.getObjectByProperty('isSkinnedMesh',true);
     finishCharacter(mesh,kind);
     assert.deepEqual(civilian.geometry.attributes.color.array,colors);
+    assert.deepEqual(civilian.geometry.attributes.position.array,positions);
+    assert.deepEqual(civilian.skeleton.boneInverses,inverse);
     assert.notEqual(mesh.geometry,civilian.geometry);
     assert.deepEqual(mesh.skeleton.bones.map(b=>b.name),civilian.skeleton.bones.map(b=>b.name));
     assert.ok(mesh.geometry.attributes.position.count>civilian.geometry.attributes.position.count);
     const rig=createCastRig(new Map([[kind,root]]),kind,1.7);
-    animRig(rig,{mode:'free',spd:6,air:false,vy:0,tw:1},1/60);
-    rig.g.updateMatrixWorld(true);
-    assert.ok(new Box3().setFromObject(rig.g,true).max.y>1.4);
+    for(const spd of [0,8]){
+      for(let i=0;i<24;i++)animRig(rig,{mode:'free',spd,air:false,vy:0,tw:1},1/60);
+      rig.g.updateMatrixWorld(true);
+      const box=new Box3().setFromObject(rig.g,true);
+      assert.ok(box.max.y>1.4 && box.max.y<2.1,kind);
+      if(!spd)widths[kind]=box.max.x-box.min.x;
+    }
   }
+  assert.ok(widths.guard>widths.gunner*1.25);
+  assert.ok(widths.pursuer<widths.gunner*.9);
 });
 
 test('direção responde à ré, freio e velocidade real do impacto',async()=>{
@@ -205,4 +222,320 @@ test('motorista só sai com espaço, cai uma vez e se levanta dos dois lados',as
     entry.stop();
     assert.equal(actor.g.visible,false);
   }
+});
+
+test('prólogo • combos, horda, queda, cabo e chegada sem abates',async()=>{
+  const {createEnemies}=await vite.ssrLoadModule('/src/game/enemies.js');
+  const {createRooftopEscape}=await vite.ssrLoadModule('/src/game/rooftop-escape.js');
+  const {escapeCourse}=await vite.ssrLoadModule('/src/game/escape-course.js');
+  const {createPlannedCity}=await vite.ssrLoadModule('/src/game/planned-city.ts');
+  const {bindLevi}=await vite.ssrLoadModule('/src/game/levi-rig.js');
+  const {createUniformSource}=await import('../src/game/hooded-rig.js');
+  const cast=new Map((await asset('civis')).children.map(o=>[o.name,o]));
+  for(const kind of ['gunner','guard','pursuer'])cast.set(kind,createUniformSource(cast,kind));
+  cast.set('levi',bindLevi((await asset('levi-feras-low-poly')).getObjectByProperty('isMesh',true)));
+  const noop=()=>{}, scene=new Scene(), camera=new PerspectiveCamera(), units=[];
+  const layout=createPlannedCity(), {ladder,cable,stops}=escapeCourse(layout);
+  const player={pos:new Vector3(),grounded:true,inv:1,m:createCastRig(cast,'adulto')};
+  const shared={layout,scene,camera,player,fx:{dust:noop},audio:{play:noop},hud:{message:noop,prologue:noop}};
+  const enemies=createEnemies({...shared,cast,enemies:units,rosterKinds:[],view:{yaw:0},evade:()=>false,
+    physics:{register:noop,move:noop,unobstructed:()=>true}});
+  enemies.setRoster([{kind:'levi',x:0,z:2}]);
+  const boss=enemies.boss;
+  function sequence(frames){
+    const patterns=new Set();
+    for(let i=0;i<frames;i++){
+      enemies.step(1/60);
+      enemies.draw(1/60,1);
+      if(boss.pattern)patterns.add(boss.pattern);
+      assert.ok(Number.isFinite(boss.m.sR.rotation.x));
+    }
+    return [...patterns];
+  }
+  assert.deepEqual(sequence(110),['jab','hook']);
+  boss.hp=boss.mhp*.6;
+  assert.deepEqual(sequence(110),['dash','wave']);
+  boss.hp=boss.mhp*.25;
+  assert.deepEqual(sequence(75),['volley']);
+  enemies.setRoster([{kind:'gunner',x:0,z:9},{kind:'gecko',x:0,z:2}]);
+  sequence(55);
+  assert.equal(units.find(e=>e.kind==='gunner').pattern,'burst');
+  assert.equal(units.find(e=>e.kind==='gecko').pattern,'bite');
+  sequence(30);
+  player.pos.x=8;
+  sequence(30);
+  assert.equal(scene.children.filter(o=>o.visible && o.geometry?.type==='OctahedronGeometry').length,3);
+  const chase=createRooftopEscape({...shared,enemies,set:{nami:new Group(),activate:noop},
+    placePlayer:at=>player.pos.fromArray(at),onScene:noop,guideTo:noop});
+  chase.start();
+  chase.draw(2.3,0);
+  chase.step(false,.01);
+  assert.equal(enemies.liveCount,11);
+  sequence(240);
+  assert.ok(units.filter(e=>e.active).every(e=>!e.creature && !e.pattern));
+  player.st='climb';
+  player.grip=ladder;
+  chase.step(false,.1);
+  const land=i=>{
+    player.st='free';
+    player.pos.fromArray(stops[i].at);
+    chase.step(false,.01);
+  };
+  land(0);
+  chase.step(false,1);
+  assert.ok(units.some(e=>e.kind==='pursuer' && e.pos.y>8));
+  player.pos.y=0;
+  chase.step(false,.01);
+  assert.deepEqual(player.pos.toArray(),stops[0].at);
+  land(1);
+  land(2);
+  assert.deepEqual(player.pos.toArray(),stops[1].at);
+  player.st='grind';
+  player.rail={sign:-1,progress:.2,track:{from:new Vector3().fromArray(cable.start)}};
+  chase.step(false,.1);
+  for(let i=2;i<stops.length;i++)land(i);
+  assert.equal(chase.running,false);
+  assert.equal(player.fleeing,false);
+  assert.equal(enemies.liveCount,0);
+});
+
+test('cidade • pedestres só sofrem dano uma vez por golpe, respeitam paredes e se renovam fora de vista',async()=>{
+  const {pedestrianFactory}=await vite.ssrLoadModule('/src/game/pedestrian-models.js');
+  const {strikeWalkers,advanceWalker,hurtWalker,resetWalker}=await vite.ssrLoadModule('/src/game/pedestrian-health.js');
+  const {civilianHeights}=await vite.ssrLoadModule('/src/game/living-city.js');
+  const source=await asset('civis');
+  const cast=new Map(source.children.map(root=>[root.name,root]));
+  for(const [kind,root] of cast)finishCharacter(root.getObjectByProperty('isSkinnedMesh',true),kind);
+  const make=pedestrianFactory(cast,new Scene(),civilianHeights);
+  const variants=new Set(Array.from({length:54},()=>make('adulto').g.userData.variant));
+  assert.equal(variants.size,54);
+  const body={rig:make('adulta'),points:[new Vector3(3,0,0),new Vector3(5,0,0)]};
+  resetWalker(body);
+  body.rig.g.position.z=1.3;
+  const player={pos:new Vector3(),hit:new Set()};
+  let clear=false;
+  const reports=[],report=points=>reports.push(points);
+  const physics={freeToStand:()=>true,unobstructed:()=>clear};
+  const strike=dmg=>strikeWalkers([body],player,{range:2,dmg},0,physics,report,{burst(){}},{play(){}});
+  assert.equal(strike(31),false);
+  clear=true;
+  assert.equal(strike(9),true);
+  assert.equal(strike(9),false);
+  assert.equal(body.hp,13);
+  player.hit.clear();
+  assert.equal(strike(31),true);
+  assert.equal(body.hp,0);
+  player.hit.clear();
+  assert.equal(strike(31),false);
+  assert.deepEqual(reports,[1,2]);
+  for(let i=0;i<300;i++)advanceWalker(body,1/60,player,physics);
+  assert.equal(body.rig.g.visible,false);
+  advanceWalker(body,40,player,physics);
+  assert.equal(body.hp,0);
+  player.pos.x=90;
+  advanceWalker(body,.1,player,physics);
+  assert.equal(body.hp,22);
+  body.rig.g.visible=true;
+  hurtWalker(body,30,player.pos,report,true);
+  assert.equal(body.hp,0);
+});
+
+test('cidade • cinco estrelas, reforços, fuga e Levi não substituem inimigos de trabalho',async()=>{
+  const {createWanted}=await vite.ssrLoadModule('/src/game/wanted.js');
+  const {createEnemies}=await vite.ssrLoadModule('/src/game/enemies.js');
+  const {createUniformSource}=await import('../src/game/hooded-rig.js');
+  const {bindLevi}=await vite.ssrLoadModule('/src/game/levi-rig.js');
+  const cast=new Map((await asset('civis')).children.map(o=>[o.name,o]));
+  cast.set('levi',bindLevi((await asset('levi-feras-low-poly')).getObjectByProperty('isMesh',true)));
+  for(const kind of ['gunner','guard','pursuer'])cast.set(kind,createUniformSource(cast,kind));
+  const enemies=[],player={pos:new Vector3(),yaw:0};
+  let visible=true;
+  const physics={register(){},floorAt:()=>0,freeToStand:()=>true,unobstructed:()=>visible};
+  const shared={player,physics,enemies,hud:{message(){}},audio:{play(){}}};
+  const controller=createEnemies({...shared,scene:new Scene(),cast,rosterKinds:[]});
+  const wanted=createWanted({...shared,controller,radius:200});
+  const advance=seconds=>{for(let i=0;i<seconds*60;i++)wanted.step(1/60,true);};
+  for(const [i,count] of [2,3,4,6,8].entries()){
+    const thefts=[2,3,5,8,12][i];
+    for(let j=1;j<thefts;j++){
+      wanted.report(2,'ROUBO');
+      advance(2);
+      assert.equal(wanted.stars,i);
+      assert.equal(Boolean(controller.boss),false);
+    }
+    wanted.report(2,'ROUBO');
+    advance(i===0?7:3);
+    assert.equal(wanted.stars,i+1);
+    assert.equal(controller.liveCount,count);
+    assert.equal(Boolean(controller.boss),i===4);
+  }
+  const levi=controller.boss;
+  controller.setWorkRoster([{kind:'gunner',x:2,z:4}]);
+  assert.equal(controller.boss,levi);
+  assert.equal(controller.workCount,1);
+  assert.equal(controller.closestWorker.hunter,null);
+  levi.hp=0;
+  advance(.5);
+  assert.equal(wanted.stars,0);
+  assert.equal(controller.liveCount,1);
+  wanted.report(1,'AGRESSÃO');
+  advance(21);
+  assert.equal(wanted.suspicious,false);
+  assert.equal(wanted.stars,0);
+  assert.equal(controller.liveCount,1);
+  wanted.report(2,'ROUBO');
+  wanted.report(1,'COLISÃO');
+  advance(5);
+  assert.equal(wanted.suspicious,true);
+  assert.equal(wanted.pending,false);
+  wanted.report(1,'AGRESSÃO');
+  advance(3);
+  assert.equal(wanted.pending,true);
+  assert.equal(wanted.stars,0);
+  assert.equal(controller.liveCount,1);
+  wanted.report(1,'AGRESSÃO');
+  advance(3);
+  assert.equal(wanted.stars,1);
+  visible=false;
+  advance(3);
+  assert.equal(wanted.searching,true);
+  advance(10);
+  assert.equal(wanted.stars,1);
+  assert.ok(wanted.remaining>4 && wanted.remaining<6);
+  advance(6);
+  assert.equal(wanted.stars,0);
+  assert.equal(controller.liveCount,1);
+  controller.setWorkRoster([]);
+  assert.equal(controller.liveCount,0);
+});
+
+test('pedestres • as 48 combinações mantêm as cores separadas e o tecido preso ao esqueleto',async()=>{
+  const {pedestrianFactory}=await vite.ssrLoadModule('/src/game/pedestrian-models.js');
+  const {civilianHeights}=await vite.ssrLoadModule('/src/game/living-city.js');
+  const source=await asset('civis');
+  const cast=new Map(source.children.map(root=>[root.name,root]));
+  const make=pedestrianFactory(cast,new Scene(),civilianHeights);
+  for(const [kind,root] of cast){
+    const original=root.getObjectByProperty('isSkinnedMesh',true);
+    finishCharacter(original,kind);
+    const base=original.geometry.attributes;
+    const regions=new Set(base._fabric.array);
+    for(const region of [0,1,2,3,4])assert.ok(regions.has(region),kind);
+    const styles=new Set();
+    for(let n=0;n<8;n++){
+      const {g}=make(kind);
+      styles.add(Number(g.userData.variant.split('-').at(-1))%8);
+      const {position,skinWeight,color}=g.getObjectByProperty('isSkinnedMesh',true).geometry.attributes;
+      assert.ok(position.count>base.position.count);
+      for(let i=0;i<position.count;i++){
+        assert.ok(Number.isFinite(position.getX(i)+position.getY(i)+position.getZ(i)));
+        const sum=skinWeight.getX(i)+skinWeight.getY(i)+skinWeight.getZ(i)+skinWeight.getW(i);
+        assert.ok(Math.abs(sum-1)<1e-5,kind);
+        if(i<base.position.count && !base._fabric.getX(i)){
+          for(let channel=0;channel<3;channel++)assert.equal(color.getComponent(i,channel),base.color.getComponent(i,channel));
+        }
+      }
+    }
+    assert.equal(styles.size,8);
+  }
+});
+
+test('procura • crimes simultâneos não pulam níveis e a fuga reduz uma estrela por vez',async()=>{
+  const {createWanted}=await vite.ssrLoadModule('/src/game/wanted.js');
+  const alarms=[];
+  const wanted=createWanted({player:{pos:new Vector3()},enemies:[],hud:{message(){}},audio:{play:id=>alarms.push(id)}});
+  const advance=seconds=>{for(let i=0;i<seconds*10;i++)wanted.step(.1,false);};
+  for(let i=0;i<30;i++)wanted.report(2,'ROUBO');
+  advance(3);
+  assert.equal(alarms.length,0);
+  wanted.clear();
+  advance(5);
+  assert.equal(wanted.stars,0);
+  for(let i=0;i<30;i++)wanted.report(2,'ROUBO');
+  advance(4);
+  assert.equal(wanted.stars,1);
+  for(let level=2;level<=5;level++){
+    wanted.report(1,'COLISÃO');
+    advance(5);
+    assert.equal(wanted.stars,level-1);
+    advance(1);
+    assert.equal(wanted.stars,level);
+  }
+  assert.equal(alarms.length,5);
+  // Six seconds have already elapsed since the last report.
+  for(const [i,seconds] of [49,42,33,25,18].entries()){
+    advance(seconds-1);
+    assert.equal(wanted.stars,5-i);
+    assert.ok(wanted.escapeProgress>.9);
+    advance(1.1);
+    assert.equal(wanted.stars,4-i);
+  }
+  assert.equal(wanted.suspicious,false);
+});
+
+test('procura • carros seguem Chico, perdem contato, retomam a busca e dão lugar à equipe a pé',async()=>{
+  const {createCarChase}=await vite.ssrLoadModule('/src/game/car-chase.js');
+  const {createWanted}=await vite.ssrLoadModule('/src/game/wanted.js');
+  const player={pos:new Vector3(),yaw:0,vel:new Vector3(0,0,12),driving:true,carSize:[1.86,1.56,3.72]};
+  const cars=[],enemies=[],solids=new Set();
+  let visible=true,hits=0;
+  const city={createPatrol(){
+    const g=new Group();
+    g.visible=false;
+    g.userData.wheels=[{hub:new Group(),radius:.3}];
+    cars.push(g);
+    return g;
+  }};
+  const physics={
+    solidBox(){
+      const handle=cars.length;
+      return {handle,set(p,y,enabled=true){if(enabled)solids.add(handle);else solids.delete(handle);}};
+    },
+    chassis:(w,h,d,own)=>{assert.equal(own,cars.length);return ()=>undefined;},
+    unobstructed:()=>visible,freeToStand:()=>true,floorAt:()=>0
+  };
+  const controller={
+    retire(unit){unit.active=false;},
+    deploy(kind,at,hunter){
+      const unit={kind,pos:at.clone(),hunter,hp:10,active:true};
+      enemies.push(unit);
+      return unit;
+    }
+  };
+  const bounds={minX:-200,maxX:200,minZ:-130,maxZ:130};
+  const chase=createCarChase({player,physics,city,bounds,damage(){hits++;}});
+  const wanted=createWanted({chase,player,physics,controller,enemies,hud:{message(){}},audio:{play(){}},radius:200});
+  function advance(seconds,speed=0){
+    for(let i=0;i<seconds*60;i++){
+      player.pos.z+=speed/60;
+      wanted.step(1/60,true);
+    }
+  }
+  wanted.report(4,'TESTE');
+  advance(4,12);
+  assert.equal(solids.size,1);
+  assert.equal(enemies.length,0);
+  const start=cars[0].position.z;
+  advance(2,12);
+  assert.ok(cars[0].position.z>start+20);
+  assert.ok(cars[0].userData.wheels[0].hub.rotation.x>0);
+  assert.equal(hits,1);
+  visible=false;
+  advance(4);
+  assert.equal(wanted.searching,true);
+  visible=true;
+  advance(.3);
+  assert.equal(wanted.searching,false);
+  assert.ok(wanted.remaining>17);
+  wanted.report(56,'TESTE');
+  advance(20);
+  assert.equal(solids.size,3);
+  assert.ok(enemies.some(e=>e.kind==='levi'));
+  player.driving=false;
+  player.carSize=null;
+  advance(2);
+  assert.ok(enemies.some(e=>e.kind==='pursuer'));
+  wanted.clear();
+  assert.equal(solids.size,0);
+  assert.ok(cars.every(c=>!c.visible));
 });

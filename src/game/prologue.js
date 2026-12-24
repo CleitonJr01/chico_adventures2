@@ -33,7 +33,7 @@ const length = 2.05;
 
 export function createPrologue({ layout, guideTo, fx, scene, camera, player, placePlayer, controls, physics, enemies, hud, audio, settings, onScene, onComplete }) {
   const set = createPrologueSet(scene, physics);
-  const chase = createRooftopEscape({scene,set,physics,layout,guideTo,fx,camera,player,placePlayer,enemies,hud,controls,audio,settings,onScene,onComplete});
+  const chase = createRooftopEscape({scene,set,layout,guideTo,fx,camera,player,placePlayer,enemies,hud,controls,audio,settings,onScene,onComplete});
   const hero = player.m;
   const aim = new Vector3(), base = new Vector3(), goal = new Vector3(), drift = new Vector3();
   const escapePosition = new Vector3();
@@ -87,11 +87,13 @@ export function createPrologue({ layout, guideTo, fx, scene, camera, player, pla
     let hint = `${key('fwd')}${key('left')}${key('back')}${key('right')} · Aproxime-se   /   ${key('lock')} · Fixar alvo`;
     if (opponent.pattern && opponent.t < opponent.wind)
       hint = opponent.pattern === 'wave' ? `${key('jump')} · Salte sobre a onda   /   A no controle`
-        : opponent.pattern === 'dash' ? `Investida! Saia da faixa com ${key('dodge')} + direção lateral`
+        : opponent.pattern === 'jab' ? `Dois golpes! Desvie para o lado com ${key('dodge')}`
+        : opponent.pattern === 'hook' ? `Gancho! Apare com ${key('parry')} ou recue`
+        : opponent.pattern === 'dash' ? `Investida e onda! Esquive com ${key('dodge')} e pule`
         : opponent.pattern === 'volley' ? `Três tiros! Esquive para o lado com ${key('dodge')}`
         : `${key('dodge')} · Esquive   /   ${key('parry')} · Apare no impacto`;
     else if (opponent.vulnerable > 0)
-      hint = `Agora! ${key('atk')} ou clique esquerdo · Golpe rápido   /   ${key('heavy')} · Golpe forte`;
+      hint = `Agora! ${key('atk')} ou clique esquerdo · Golpe rápido   /   ${key('heavy')} ou clique direito · Golpe forte`;
     hud.objective({ chapter:`Prólogo • Fase ${opponent.phase}/3`, title:'Enfrente Levi Feras', hint, count:null, progress:null, seconds:null, boss:opponent });
     const sway = Math.sin(time * 3.7) * .4;
     set.poseCompanion(-3.72 + sway, 0, -2.04 + Math.sin(time * 3.7 + 1) * .19, -.28 + sway * .43, time, .5);

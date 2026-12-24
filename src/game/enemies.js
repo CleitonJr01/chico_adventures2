@@ -12,12 +12,11 @@ const attackPatterns = {
   beetle: ['wave', 'crush'],
   wisp: ['bolt', 'volley'],
   gecko: ['pounce'],
-  gunner: ['bolt'],
+  gunner: ['burst', 'bolt', 'volley'],
   elite: ['bolt', 'dash'],
 };
 
 export function createEnemies({
-  layout,
   scene,
   camera,
   player,
@@ -30,6 +29,7 @@ export function createEnemies({
   audio,
   hud,
   onPlayerHit,
+  onVehicleHit,
   evade,
   deflect,
   reflectHit,
@@ -77,20 +77,6 @@ export function createEnemies({
     const spec = archetypes[kind];
     const creature = creatureKinds.includes(kind);
     const rig = creature ? createCreatureRig(kind, scene) : createCastRig(cast, kind, (1.78 * spec.scale) / 0.79, scene);
-    if (layout?.cityPlan && kind === 'gunner') {
-      // The grip follows the animated palm, including while the arm aims.
-      const metal = new THREE.MeshStandardMaterial({color:0x282039,roughness:.42});
-      const pistol = new THREE.Mesh(new THREE.BoxGeometry(.059,.066,.212),metal);
-      pistol.rotation.x = Math.PI/2;
-      pistol.position.set(-.007,-.091,.004);
-      const muzzle = new THREE.Mesh(new THREE.BoxGeometry(.047,.052,.061),
-        new THREE.MeshStandardMaterial({color:0xf5af45}));
-      muzzle.position.z=.123;
-      const grip = new THREE.Mesh(new THREE.BoxGeometry(.045,.089,.046),metal);
-      grip.position.set(0,-.049,-.075);
-      pistol.add(muzzle,grip);
-      rig.hdR.add(pistol);
-    }
     rig.g.visible = false;
     const bar = new THREE.Group();
     const fill = new THREE.Mesh(barFill, new THREE.MeshBasicMaterial({ color: spec.color }));
@@ -128,14 +114,14 @@ export function createEnemies({
       yaw: 0,
     };
     // Draw each lane in the same local space as the central warning.
-    if (kind === 'levi') {
+    if (kind === 'levi' || kind === 'gunner') {
       for (const angle of volleyAngles) {
         const wing = new THREE.Mesh(lineGeometry, enemy.line.material);
         enemy.line.add(wing);
         wing.userData.angle = angle;
       }
     }
-    physics.register(enemy, enemy.boss ? 2.7 : Math.max(1.62, enemy.r * 2 + 0.12));
+    physics.register(enemy, enemy.boss ? 2.7 : kind==='guard' ? 2.12 : Math.max(1.62, enemy.r * 2 + 0.12));
     enemies.push(enemy);
     return enemy;
   }
@@ -145,7 +131,9 @@ export function createEnemies({
   }
 
   function reset(enemy, x, y, z, stagger = 0) {
+    enemy.hunter = null;
     enemy.active = true;
+    enemy.entryTime = 0;
     enemy.home.set(x, y, z);
     enemy.pos.copy(enemy.home);
     enemy.previous.copy(enemy.pos);
@@ -176,20 +164,50 @@ export function createEnemies({
     enemy.m.g.visible = enemy.bar.visible = enemy.ring.visible = enemy.line.visible = false;
   }
 
-  function setRoster(spawns, wave = 0, rules = normalRules) {
+  function retire(unit) {
+    if(player.lock===unit)player.lock=null;
+    for(const shot of shots)if(shot.owner===unit)shot.alive=shot.mesh.visible=false;
+    deactivate(unit);
+    unit.hunter=null;
+  }
+
+  function deploy(kind,at,lastSeen) {
+    const unit=enemies.find(e=>e.kind===kind && !e.active) ?? allocate(kind);
+    reset(unit,at.x,at.y,at.z,.45);
+    unit.hunter=lastSeen;
+    unit.defeatReported=false;
+    unit.yaw=Math.atan2(lastSeen.x-at.x,lastSeen.z-at.z);
+    return unit;
+  }
+
+  function setRoster(spawns, wave = 0, rules = normalRules, keepHunters = false) {
     arenaWave = wave;
     waveRules = rules;
     hazards.clear();
-    player.lock = null;
+    if(!keepHunters || !player.lock?.hunter)player.lock=null;
     for (const projectile of shots) {
+      if(keepHunters && projectile.owner?.hunter)continue;
       projectile.alive = false;
       projectile.mesh.visible = false;
     }
-    for (const enemy of enemies) deactivate(enemy);
+    for (const enemy of enemies) if(!keepHunters || !enemy.hunter)deactivate(enemy);
     spawns.forEach(({ kind, x, y = 0, z }, index) => {
       const candidate = enemies.find((enemy) => enemy.kind === kind && !enemy.active) ?? allocate(kind);
-      reset(candidate, x, y, z, (index % 4) * 0.24);
+      reset(candidate, x, y, z, (rules.attackDelay ?? 0) + (index % 4) * 0.24);
     });
+  }
+
+  // Reuse only fallen or left-behind members of the convoy. Never grow the pool.
+  function reinforce({kind,x,y=0,z}) {
+    const unit=enemies.find(e=>e.active && e.kind===kind && e!==player.lock &&
+      (e.hp<=0 ? e.dead<1.84 : distanceToPlayer(e)>20 || e.pos.y<y-4));
+    if(!unit) return;
+    reset(unit,x,y,z,.35);
+    unit.yaw=Math.atan2(player.pos.x-x,player.pos.z-z);
+    unit.vel.set(Math.sin(unit.yaw)*3,6,Math.cos(unit.yaw)*3);
+    unit.grounded=false;
+    unit.entryTime=.36;
+    fx.dust(x,y,z,6,2);
   }
 
   function sound(enemy, name) {
@@ -202,6 +220,8 @@ export function createEnemies({
   }
 
   function damage(enemy, amount, source = enemy.pos, canParry = true) {
+    if (player.fleeing && ['climb','mantle','grind'].includes(player.st)) return;
+    if (player.driving){onVehicleHit?.(amount);return;}
     if (canParry && deflect?.(enemy)) return;
     if (evade()) return;
     if (player.inv > 0) return;
@@ -288,13 +308,19 @@ export function createEnemies({
     enemy.yaw = Math.atan2(enemy.direction.x, enemy.direction.z);
   }
 
-  function begin(enemy) {
+  function begin(enemy, followUp = null) {
     const faster = enemy.phase >= 2;
     const choices = enemy.boss ? bossPatterns[enemy.kind][enemy.phase - 1] : attackPatterns[enemy.kind];
-    enemy.pattern = choices ? choices[enemy.cycle++ % choices.length] : enemy.guard ? 'crush' : 'dash';
+    const close = distanceToPlayer(enemy) < 2.6;
+    enemy.pattern = followUp ?? (close && enemy.kind==='gecko' ? 'bite'
+      : close && enemy.kind==='gunner' ? 'bash'
+      : choices ? choices[enemy.cycle++ % choices.length] : enemy.guard ? 'crush' : 'dash');
     enemy.origin.copy(enemy.pos);
     enemy.wind = enemy.spec.windup * (faster ? (enemy.phase === 3 ? 0.72 : 0.83) : 1);
     if (enemy.pattern === 'wave' || areaPatterns.has(enemy.pattern)) enemy.wind += 0.13;
+    if (followUp) enemy.wind = followUp==='hook' ? .43 : .65;
+    if (enemy.pattern==='jab' || enemy.pattern==='bash') enemy.wind=.52;
+    if (enemy.pattern==='bite') enemy.wind=.34;
     enemy.t = 0;
     enemy.hit = false;
     enemy.sideShot = false;
@@ -305,6 +331,7 @@ export function createEnemies({
 
   function activeWindow(enemy) {
     if (areaPatterns.has(enemy.pattern)) return 0.86;
+    if (enemy.pattern === 'burst') return .42;
     if (enemy.pattern === 'pounce') return 0.48;
     return enemy.pattern === 'wave' ? 0.93 : enemy.pattern === 'dash' ? 0.22 : 0.16;
   }
@@ -379,6 +406,7 @@ export function createEnemies({
     if (arenaWave && distance > 52 && !enemy.pattern && enemy.stun <= 0) return;
     const dx = player.pos.x - enemy.pos.x,
       dz = player.pos.z - enemy.pos.z;
+    enemy.entryTime=Math.max(0,enemy.entryTime-dt);
     enemy.flash -= dt;
     enemy.poise = Math.max(0, enemy.poise - dt);
     enemy.pressureWindow -= dt;
@@ -409,17 +437,22 @@ export function createEnemies({
       enemy.cooldown -= dt;
       enemy.jumpCooldown -= dt;
       const ranged = enemy.kind === 'gunner' || enemy.kind === 'wisp';
-      const wanted = ranged ? 9.5 : enemy.kind === 'levi' ? 1.55 : enemy.boss ? 5 : 2.7;
-      const range = ranged || arenaWave ? 34 : 25;
-      const dir = routeAround(enemy, dx, dz, distance);
+      const wanted = ranged ? 9.5 : enemy.kind === 'levi' ? 1.55 : enemy.boss ? 5 : enemy.kind==='guard' ? 1.55 : 2.7;
+      const range = enemy.hunter ? 48 : ranged || arenaWave ? 34 : 25;
+      const goal=enemy.hunter ?? player.pos;
+      const gx=goal.x-enemy.pos.x, gz=goal.z-enemy.pos.z;
+      const gapToGoal=Math.max(.001,Math.hypot(gx,gz));
+      const dir = routeAround(enemy,gx,gz,gapToGoal);
       const speed = enemy.spec.speed * waveRules.speed;
       let pace = distance > wanted + 1 && distance < range ? speed : 0;
       if ((ranged || enemy.kind === 'assassin') && distance < (ranged ? 6 : 3.6))
         pace = -speed * 0.75;
+      if(enemy.hunter && goal.distanceToSquared(player.pos)>4)
+        pace=gapToGoal>1 ? speed : 0;
       if (enemy.vulnerable > 0 && enemy.guard) pace *= 0.35;
       if (pace === 0 && !enemy.boss && distance < wanted + 0.8) {
         dir.set((dz / distance) * enemy.side, 0, (-dx / distance) * enemy.side);
-        pace = enemy.kind === 'wisp' ? 4.6 : 2.1;
+        pace = enemy.kind === 'wisp' ? 4.6 : enemy.kind==='pursuer' ? 4 : 2.1;
       }
       for (const other of enemies) {
         if (other === enemy || other.hp <= 0) continue;
@@ -431,7 +464,7 @@ export function createEnemies({
           dir.z += (z / gap) * 0.34;
         }
       }
-      approach(enemy.vel, dir.x * pace, dir.z * pace, 29 * dt);
+      approach(enemy.vel, dir.x * pace, dir.z * pace, (enemy.kind==='pursuer' ? 42 : 29) * dt);
       enemy.yaw = lerpAngle(enemy.yaw, Math.atan2(dx, dz), 1 - Math.exp(-13 * dt));
       if (
         enemy.kind === 'pursuer' &&
@@ -454,13 +487,26 @@ export function createEnemies({
         if (enemy.t < enemy.wind * 0.56 && !areaPatterns.has(enemy.pattern)) lockDirection(enemy);
       } else if (time <= active) {
         if (previous < enemy.wind) {
-          if (enemy.pattern === 'bolt') fire(enemy);
+          if (enemy.pattern === 'bolt' || enemy.pattern === 'burst') fire(enemy);
+          if (['jab','hook','bash','bite'].includes(enemy.pattern)) {
+            enemy.vel.set(Math.sin(enemy.yaw)*6,0,Math.cos(enemy.yaw)*6);
+          }
+          if (['wave','crush'].includes(enemy.pattern) && enemy.kind==='levi')
+            fx.dust(enemy.pos.x,enemy.pos.y,enemy.pos.z,14,5);
           if (enemy.pattern === 'volley') {
             fire(enemy);
             for (const angle of volleyAngles) fire(enemy, angle);
           }
           if (enemy.pattern === 'pounce' && enemy.grounded) enemy.vel.y = 8.8;
           sound(enemy, enemy.pattern === 'wave' || areaPatterns.has(enemy.pattern) ? 'shock' : 'lunge');
+        }
+        if (enemy.pattern==='burst') {
+          for (const beat of [.18,.36]) {
+            if(previous<enemy.wind+beat && time>=beat) {
+              fire(enemy);
+              sound(enemy,'lunge');
+            }
+          }
         }
         if (enemy.boss && enemy.phase >= 2 && areaPatterns.has(enemy.pattern) && time > 0.46 && !enemy.sideShot) {
           enemy.sideShot = true;
@@ -474,7 +520,7 @@ export function createEnemies({
         }
         if (!enemy.hit) {
           const wave = enemy.pattern === 'wave';
-          const melee = ['dash', 'crush', 'pounce'].includes(enemy.pattern);
+          const melee = ['dash', 'crush', 'pounce','bite','bash','jab','hook'].includes(enemy.pattern);
           const radius = 1 + time * (enemy.phase >= 2 ? 13.8 : 11.5);
           const separation = wave
             ? Math.hypot(player.pos.x - enemy.origin.x, player.pos.z - enemy.origin.z)
@@ -490,11 +536,17 @@ export function createEnemies({
                 ahead > 0.05;
           if (inRange && physics.unobstructed(enemy.pos, player.pos, 0.75)) {
             enemy.hit = true;
-            damage(enemy, enemy.spec.damage, enemy.pos, !wave && !areaPatterns.has(enemy.pattern));
+            damage(enemy, enemy.spec.damage * (enemy.pattern==='jab' ? .55 : 1), enemy.pos, !wave && !areaPatterns.has(enemy.pattern));
           }
         }
       } else {
         approach(enemy.vel, 0, 0, 51 * dt);
+        if (enemy.kind==='levi' && (enemy.pattern==='jab' || (enemy.phase>=2 && enemy.pattern==='dash'))) {
+          enemy.vel.x=enemy.vel.z=0;
+          begin(enemy,enemy.pattern==='jab'?'hook':'wave');
+          physics.move(enemy,dt,1);
+          return;
+        }
         const recovery = enemy.spec.recovery * (enemy.phase >= 2 ? 0.85 : 1);
         if (enemy.boss) enemy.vulnerable = Math.max(enemy.vulnerable, 0.08);
         if (time >= active + recovery) {
@@ -512,11 +564,11 @@ export function createEnemies({
       (!arenaWave || distanceToPlayer(enemy) < 64);
     const windup = enemy.hp > 0 && pattern && enemy.t < enemy.wind;
     const wave = enemy.hp > 0 && pattern === 'wave' && !windup && enemy.t - enemy.wind <= activeWindow(enemy);
-    const ranged = pattern === 'bolt' || pattern === 'volley';
-    const rush = enemy.kind === 'levi' && pattern === 'dash';
+    const ranged = ['bolt','volley','burst'].includes(pattern);
+    const rush = (enemy.kind==='levi' || enemy.kind==='pursuer') && pattern === 'dash';
     const aimed = ranged || pattern === 'pounce' || rush;
     enemy.m.g.visible = visible;
-    enemy.bar.visible = visible && enemy.hp > 0 && !enemy.boss;
+    enemy.bar.visible = !player.fleeing && visible && enemy.hp > 0 && !enemy.boss;
     enemy.ring.visible = visible && !areaPatterns.has(pattern) && (wave || (!!windup && !aimed));
     const followUp = enemy.boss && enemy.phase >= 2 && areaPatterns.has(pattern) &&
       !windup && !enemy.sideShot;
@@ -525,21 +577,16 @@ export function createEnemies({
 
     const model = enemy.m;
     model.g.position.lerpVectors(enemy.previous, enemy.pos, alpha);
+    // Reinforcements spring over the parapet, then settle into their run.
+    if(enemy.entryTime>0) model.g.position.y-=1.45*(enemy.entryTime/.36)**2;
     model.g.rotation.y = enemy.yaw;
     const speed = Math.hypot(enemy.vel.x, enemy.vel.z);
     const charging = pattern === 'dash' && !windup && enemy.t - enemy.wind < 0.22;
     const mode = enemy.hp <= 0 ? 'dead' : enemy.stun > 0 ? 'hurt' : charging ? 'dash' : 'free';
     if (model.perform) model.perform(enemy, dt);
-    else animRig(model, { spd: speed, mode, air: !enemy.grounded, vy: enemy.vel.y, tw: 1 }, dt);
-    if (enemy.kind === 'gunner' && ranged && (windup || enemy.t < enemy.wind + .24)) {
-      const raise = Math.min(1, enemy.t / (enemy.wind * .64));
-      const recoil = windup ? 0 : Math.sin(Math.PI * (enemy.t - enemy.wind) / .24);
-      model.sR.rotation.x = (-1.49 - Math.asin(enemy.direction.y)) * raise - .32 * recoil;
-      model.eR.rotation.x = -.08 * raise;
-      model.sL.rotation.x = -.86 * raise;
-      model.eL.rotation.x = -.77 * raise;
-      model.torso.rotation.x = -.1 * recoil;
-    } else if (windup && !model.perform) {
+    else animRig(model, { spd: speed, mode, air: !enemy.grounded, vy: enemy.vel.y, tw: 1,
+      combat: mode==='free' || charging ? enemy : null }, dt);
+    if (windup && !model.perform && !['levi','gunner','guard','pursuer'].includes(enemy.kind)) {
       const progress = enemy.t / enemy.wind;
       model.torso.rotation.x = (ranged ? -0.11 : -0.4) * progress;
       model.sR.rotation.x = (ranged ? -1.3 : 1.4) * progress;
@@ -594,7 +641,10 @@ export function createEnemies({
   }
 
   return {
-    setRoster,
+    setRoster, deploy, retire,
+    setWorkRoster(spawns){setRoster(spawns,0,normalRules,true);},
+    get workCount(){return enemies.filter(e=>e.active && !e.hunter && e.hp>0).length;},
+    reinforce,
     hideActors() { for (const e of enemies) e.m.g.visible=false; },
     get liveCount() {
       return enemies.filter((enemy) => enemy.active && enemy.hp > 0).length;
@@ -602,11 +652,11 @@ export function createEnemies({
     get nearbyCount() {
       return enemies.filter((enemy) => enemy.hp > 0 && enemy.pos.distanceToSquared(player.pos) < 32 ** 2).length;
     },
-    get closest() {
+    get closestWorker() {
       let closest = null;
       let gap = Infinity;
       for (const enemy of enemies) {
-        if (enemy.hp <= 0) continue;
+        if (enemy.hp <= 0 || enemy.hunter) continue;
         const distance = enemy.pos.distanceToSquared(player.pos);
         if (distance >= gap) continue;
         closest = enemy;

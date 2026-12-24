@@ -8,8 +8,8 @@ export const archetypes = {
     name: 'Caçador',
     color: 0xf26852,
     health: 58,
-    speed: 8.0,
-    radius: 0.43,
+    speed: 9.2,
+    radius: 0.38,
     scale: 0.79,
     range: 5.8,
     reach: 2.05,
@@ -23,8 +23,8 @@ export const archetypes = {
     color: 0xf2b464,
     health: 76,
     speed: 3.5,
-    radius: 0.66,
-    scale: 0.98,
+    radius: 0.72,
+    scale: 1.08,
     range: 4.8,
     reach: 3.1,
     windup: 0.76,
@@ -202,7 +202,7 @@ export const creatureKinds = ['beetle', 'wisp', 'gecko'] as const;
 export const bossKinds = ['operator', 'mole', 'regent', 'warden', 'levi'] as const;
 export type BossKind = (typeof bossKinds)[number];
 export const bossPatterns = {
-  levi: [['crush', 'wave'], ['dash', 'wave', 'crush'], ['volley', 'dash', 'wave', 'crush']],
+  levi: [['jab', 'crush', 'wave'], ['dash', 'jab', 'crush'], ['volley', 'dash', 'jab', 'wave', 'crush']],
   operator: [
     ['dash', 'wave', 'volley'],
     ['wave', 'dash', 'volley', 'wave'],

@@ -1,3 +1,4 @@
+import { enemyPose } from './enemy-performance';
 import { finishCharacter } from './model-finish';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -341,6 +342,26 @@ export function animRig(m, s, rdt) {
       T.rsz += .31;
     }
   }
+  if(md==='free' && !s.air){
+    if(m.kind==='guard'){
+      T.lsz=.29; T.rsz=-.29;
+      T.lex-=.39; T.rex-=.39;
+      T.hx+=.07;
+      T.ty*=.65;
+    }else if(m.kind==='pursuer'){
+      T.hx+=.16+.1*run; T.hd-=.17;
+      T.lex-=.54; T.rex-=.54;
+      T.ty+=.23*(1-run);
+      T.rsx-=.43*(1-run);
+      T.lsx+=.37*(1-run);
+    }else if(m.kind==='gunner'){
+      T.rsx=-.48+w*.19*run;
+      T.rex=-1.33;
+      T.rsz=-.32;
+      T.ty-=.15*(1-run);
+    }
+  }
+  if(s.combat) enemyPose(T,s.combat);
   if(s.swimming){
     const stroke=Math.sin(tt*5.4), pull=Math.cos(tt*5.4);
     Object.assign(T,{hx:.65,hd:-.57,ty:stroke*.18,rt:0,hz:stroke*.12,
@@ -494,6 +515,10 @@ export function createCastRig(assets, kind, scale = HERO_SC, scene = null) {
   const bones = mesh?.skeleton.bones;
   if (bones?.length !== 13) throw new Error(`Esqueleto inválido: ${kind}`);
   const [hips, torso, head, sL, eL, sR, eR, hpL, knL, hpR, knR, hdL, hdR] = bones;
+
+  if(kind==='guard')head.scale.setScalar(.87);
+  if(kind==='pursuer')head.scale.setScalar(.81);
+  if(kind==='gunner')head.scale.setScalar(.92);
 
   const multiMaterial = Array.isArray(mesh.material);
   const surfaces = multiMaterial ? mesh.material : [mesh.material];
@@ -774,14 +799,24 @@ const HG = [
       lkx: [0.3, 0.3, 0.3],
     },
   ],
+  // Bring the rear fist across the chest, then let the hips lead the pivot.
+  HCHARGE = {
+    y: [-.066,-.025,-.04], hx: [.27,.08,.24], hz: [.09,-.15,-.08],
+    ty: [-.78,.48,.72], rt: [-.34,.37,.43], hd: [-.15,.06,-.1],
+    rsx: [.68,-1.53,-1.24], rsz: [-.46,-.51,-1.15], rex: [-1.24,-.14,-.23],
+    lsx: [-1.03,-.4,.48], lsz: [.17,.35,.48], lex: [-.95,-1.18,-.72],
+    llx: [-.67,-.23,-.36], lkx: [.74,.29,.52], llz: [.19,.08,.14],
+    rlx: [.26,.19,-.46], rkx: [.56,.38,.69], rlz: [-.23,-.14,-.24],
+  },
   HLN = {
-    y: [-0.09, 0.03, 0.02],
+    y: [-0.105, 0.03, 0.02],
+    hz: [.13,-.12,-.06],
     hx: [0.35, -0.18, -0.15],
     ty: [-0.3, 0.55, 0.5],
     rt: [-0.2, 0.3, 0.25],
     hd: [0.1, 0.25, 0.2],
-    rsx: [0.9, -3.05, -3],
-    rex: [-0.4, -0.05, -0.1],
+    rsx: [.61, -2.46, -2.87],
+    rex: [-1.22, -.62, -.28],
     rsz: [-0.1, 0.1, 0.1],
     rst: [1, 2, 1.8],
     lsx: [-0.7, -0.5, -0.5],
@@ -860,7 +895,7 @@ function heroAtk(m, T, s) {
   if (m.pt === undefined || t < m.pt - 0.0005 || m.pa !== a) m.from = hFrom(m);
   m.pt = t;
   m.pa = a;
-  let A = a.launch ? HLN : a.slam ? HSL : a.id === 'slide-kick' ? HSWEEP : HG[Math.min(s.step || 0, 3)];
+  let A = a.id === 'carga' ? HCHARGE : a.launch ? HLN : a.slam ? HSL : a.id === 'slide-kick' ? HSWEEP : HG[Math.min(s.step || 0, 3)];
   if (s.air && !a.launch && !a.slam) {
     A = Object.assign({}, A, { y: [0, 0, 0] });
     if ((s.step || 0) !== 2)
@@ -873,7 +908,7 @@ function heroAtk(m, T, s) {
   }
   const du = a.dur,
     tw = a.hs * 0.92,
-    th = a.slam ? a.hs + 0.1 : (a.hs + a.he) / 2,
+    th = a.slam ? a.hs + 0.1 : a.id === 'carga' ? a.hs + .036 : (a.hs + a.he) / 2,
     to = Math.min(a.he + 0.03, du - 0.01),
     f = m.from;
   for (const k of HK) {

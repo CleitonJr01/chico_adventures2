@@ -5,6 +5,7 @@ import './ui/urban-menu.css';
 import { RetroRenderer } from './engine/retro-renderer';
 import { readCityCheckpoint, readPrologueCompleted, savePrologueCompleted } from './game/progress';
 import { createAudio } from './game/audio';
+import { attachMouseInput } from './game/mouse-input';
 import { createControls } from './game/controls';
 import { createSettings } from './game/settings';
 import { createHud } from './ui/hud';
@@ -130,26 +131,12 @@ function toggleEffect(code) {
 function attachInput() {
   const keys = new Set();
   const canvas = renderer.canvas;
-  let mouseOrbit = false;
-  let orbitCaptured = false;
+  const active = new Set();
   document.getElementById('escape-input').addEventListener('click', () => arena.advanceEscape());
-
-  function stopMouseOrbit() {
-    if (mouseOrbit) arena.setMouseOrbit(false);
-    mouseOrbit = orbitCaptured = false;
-    if (document.pointerLockElement === canvas) document.exitPointerLock();
-  }
-
-  function syncPointerLock() {
-    if (document.pointerLockElement === canvas) {
-      if (mouseOrbit) orbitCaptured = true;
-      else document.exitPointerLock();
-    } else if (orbitCaptured) stopMouseOrbit();
-  }
 
   inputUpListener = () => {
     keys.clear();
-    stopMouseOrbit();
+    mouse.reset();
   };
   addEventListener('keydown', (event) => {
     if (!playing || event.defaultPrevented || event.repeat) return;
@@ -182,7 +169,7 @@ function attachInput() {
   addEventListener('keyup', (event) => {
     const action = controls.release(event.code);
     keys.delete(action);
-    if (playing && action) arena.release(action);
+    if (playing && action && !(action==='heavy' && (mouse.heavyHeld || active.has(3)))) arena.release(action);
   });
   addEventListener('blur', () => {
     if (playing) pause();
@@ -194,36 +181,8 @@ function attachInput() {
     if (document.hidden) pause();
   });
 
-  canvas.addEventListener('mousedown', (event) => {
-    if (!playing || hud.dialogActive || arena.cinematic || (event.button !== 0 && event.button !== 2)) return;
-    event.preventDefault();
-    if (event.button === 0) {
-      arena.press('atk');
-      return;
-    }
-    if (mouseOrbit) return;
-    mouseOrbit = true;
-    arena.setMouseOrbit(true);
-    try {
-      canvas.requestPointerLock()?.then(syncPointerLock, () => {});
-    } catch {
-      // Uncaptured mouse movement still works while dragging in the viewport.
-    }
-  });
-  addEventListener('mouseup', (event) => {
-    if (event.button === 2 && mouseOrbit) stopMouseOrbit();
-  }, true);
-  addEventListener('contextmenu', (event) => {
-    if (playing) event.preventDefault();
-  }, true);
-  document.addEventListener('pointerlockchange', syncPointerLock);
-  addEventListener('mousemove', (event) => {
-    if (!mouseOrbit) return;
-    if (!(event.buttons & 2) || (orbitCaptured && document.pointerLockElement !== canvas) || !playing || hud.dialogActive || arena.cinematic)
-      stopMouseOrbit();
-    else arena.look(event.movementX, event.movementY);
-  });
-
+  const mouse = attachMouseInput(canvas, arena, () => playing && !hud.dialogActive && !arena.cinematic,
+    pause, () => keys.has('heavy') || active.has(3));
   const buttons = {
     0: 'jump',
     1: 'dodge',
@@ -238,18 +197,18 @@ function attachInput() {
     10: 'trick',
     13: 'item',
   };
-  const active = new Set();
   let lastPadTime = 0;
   const filter = (value) =>
     Math.abs(value) > 0.19 ? Math.sign(value) * ((Math.abs(value) - 0.19) / 0.81) : 0;
   function samplePad(now) {
+    mouse.update(now);
     const dt = Math.min(34, now - lastPadTime);
     lastPadTime = now;
     const pad = Array.from(navigator.getGamepads?.() ?? []).find((device) => device?.mapping === 'standard');
     audio.setGamepad(pad, settings.values.vibration);
     if (!pad) {
       for (const [index, action] of Object.entries(buttons)) {
-        if (playing && active.has(Number(index)) && !keys.has(action))
+        if (playing && active.has(Number(index)) && !keys.has(action) && !(action==='heavy' && mouse.heavyHeld))
           arena.release(action);
       }
       active.clear();
@@ -275,7 +234,7 @@ function attachInput() {
                 break;
               }
             }
-            else if (active.has(i) && !next.has(i) && !keys.has(action))
+            else if (active.has(i) && !next.has(i) && !keys.has(action) && !(action==='heavy' && mouse.heavyHeld))
               arena.release(action);
           }
         }

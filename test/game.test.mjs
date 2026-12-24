@@ -354,7 +354,7 @@ test('a ofensiva desconta a animação da recuperação e mantém o teto por sal
   assert.equal(state.strikes, 1);
 });
 
-function movementFixture() {
+function movementFixture(move) {
   const player = createPlayer([0, 0, 0], null);
   const direction = [0, 0];
   const style = createStyle();
@@ -364,8 +364,8 @@ function movementFixture() {
     player, view, style,
     enemies: [],
     controls: { movement: () => direction },
-    physics: { move: noop, jumpPadAt: noop },
-    fx: { dust: noop, burst: noop, slashFx: noop },
+    physics: { move: move ?? noop, jumpPadAt: noop },
+    fx: { dust: noop, burst: noop, slashFx: noop, streak: noop },
     audio: { play: noop },
     hud: { message: noop },
     feedback: { freeze: 0, glitch: 0 },
@@ -491,7 +491,7 @@ test('o duelo do prólogo tem espaço no interior da casa e Levi conserva a pró
   assert.ok(Math.abs(duelStart[2] - leviStart.z) >= 3);
   assert.ok(!cityChapter.layout.platforms.some((p) => (p.base ?? 0) < 3 &&
     Math.abs(house.x - p.x) < p.w / 2 + 5.8 && Math.abs(house.z - p.z) < p.d / 2 + 4.55));
-  assert.deepEqual(bossPatterns.levi, [['crush', 'wave'], ['dash', 'wave', 'crush'], ['volley', 'dash', 'wave', 'crush']]);
+  assert.deepEqual(bossPatterns.levi, [['jab', 'crush', 'wave'], ['dash', 'jab', 'crush'], ['volley', 'dash', 'jab', 'wave', 'crush']]);
   const bytes = await readFile(new URL('../src/assets/levi-feras-low-poly.glb', import.meta.url));
   const { scene } = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
   const root = bindLevi(scene.getObjectByProperty('isMesh', true));
@@ -1069,4 +1069,61 @@ test('a malha enviada do ChicoNerd conserva a pose de referência e articula os 
   assert.ok(rest.fromBufferAttribute(position, rightLens).distanceTo(posed) > .04);
   mesh.getVertexPosition(backpack, posed);
   assert.ok(rest.fromBufferAttribute(position, backpack).distanceTo(posed) < 1e-6);
+});
+
+test('fuga • salto com impulso cruza a rua e pousa dentro da laje',async()=>{
+  const {createPlannedCity}=await vite.ssrLoadModule('/src/game/planned-city.ts');
+  const {escapeCourse}=await vite.ssrLoadModule('/src/game/escape-course.js');
+  const {stops}=escapeCourse(createPlannedCity());
+  const [from,to]=stops.slice(3);
+  const {player,direction,controller,step}=movementFixture((body,dt,gravityScale)=>{
+    if(!body.grounded)body.vel.y-=movement.gravity*gravityScale*dt;
+    body.pos.addScaledVector(body.vel,dt);
+  });
+  player.freestyle=player.fleeing=true;
+  player.pos.fromArray(from.at);
+  direction[1]=1;
+  step(33);
+  assert.ok(player.pos.z>from.z-from.d/2);
+  controller.press('jump');
+  step(19);
+  controller.press('dash');
+  step(12);
+  direction[1]=0;
+  for(let frame=0;frame<90 && player.pos.y>to.h;frame++)step();
+  assert.ok(player.pos.y<=to.h && Math.abs(player.pos.z-to.z)<to.d/2-player.r);
+});
+
+test('mouse • câmera livre, gancho, carga e saída da captura',async()=>{
+  const {attachMouseInput}=await import('../src/game/mouse-input.js');
+  for(const frames of [3,24]){
+    const {player,controller,step}=movementFixture();
+    const win=new EventTarget(),doc=new EventTarget(),canvas=new EventTarget();
+    canvas.ownerDocument=doc;
+    doc.defaultView=win;
+    const emit=(target,type,props={})=>target.dispatchEvent(Object.assign(new Event(type),props));
+    canvas.requestPointerLock=()=>{doc.pointerLockElement=canvas;emit(doc,'pointerlockchange')};
+    doc.exitPointerLock=()=>{doc.pointerLockElement=null;emit(doc,'pointerlockchange')};
+    let enabled=true,paused=false,turn=0;
+    const mouse=attachMouseInput(canvas,{...controller,setMouseOrbit(){},look:x=>turn+=x},
+      ()=>enabled,()=>paused=true,()=>false);
+    emit(win,'click');
+    assert.equal(doc.pointerLockElement,canvas);
+    emit(canvas,'mousemove',{movementX:18,movementY:0});
+    assert.equal(turn,18);
+    emit(canvas,'mousedown',{button:2});
+    step(frames);
+    emit(win,'mouseup',{button:2});
+    step();
+    assert.equal(player.atk.id,frames===3?'launcher':'carga');
+    assert.equal(doc.pointerLockElement,canvas);
+    enabled=false;
+    mouse.update(100);
+    assert.equal(doc.pointerLockElement,null);
+    assert.equal(paused,false);
+    enabled=true;
+    emit(win,'click');
+    doc.exitPointerLock();
+    assert.equal(paused,true);
+  }
 });

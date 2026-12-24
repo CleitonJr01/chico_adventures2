@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { clamp, lerpAngle } from '../engine/math';
 import { seededRandom } from '../engine/random';
-import { animRig, createCastRig } from './rig';
+import { animRig } from './rig';
+import { pedestrianFactory } from './pedestrian-models';
+import { resetWalker,advanceWalker,hurtWalker,strikeWalkers } from './pedestrian-health';
 import { signalHub } from './signal-hub';
 import { parkedVehicles, streetSize, streetVehicles } from './street-vehicles';
 import { createVehicleWorkshop } from './vehicle-models';
@@ -108,11 +110,12 @@ function cityBirds(scene) {
   };
 }
 
-export function createLivingCity({ scene, cast, player, settings, physics, audio, fx, onVehicleHit, districts = [], avenues = [], cityPlan }) {
+export function createLivingCity({ scene, cast, player, settings, physics, audio, fx, onVehicleHit, reportCrime, districts = [], avenues = [], cityPlan }) {
   const birds=cityBirds(scene);
   const random = seededRandom(14127);
   const { box, create: createVehicle } = createVehicleWorkshop();
   const createFace = createCivilianFaces();
+  const patrols=[];
   const mobility = cityPlan && makeCityMobility(cityPlan);
   const walkingSignals = new Set();
   const neighborhoods = [
@@ -206,24 +209,23 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
       horizontal ? 0 : Math.PI / 2, (seconds) => trafficSignal(seconds, i));
   });
 
+  const makeRig=pedestrianFactory(cast,scene,civilianHeights);
   function makeWalker(spec, points, index, start, total, district, loop, crossing) {
-    const size=cast.get(spec.model).getObjectByProperty('isSkinnedMesh',true).geometry;
-    if(!size.boundingBox)size.computeBoundingBox();
-    const rig=createCastRig(cast,spec.model,civilianHeights[spec.model]/size.boundingBox.max.y,scene);
+    const rig=makeRig(spec.model);
     rig.g.name='sidewalk-pedestrian';
     rig.g.userData.civilian=spec.model;
     rig.g.userData.district=district;
     const showMood=spec.model==='menino'?createFace(rig.head):null;
     const target=(start+1)%points.length;
     rig.g.position.copy(points[start]).lerp(points[target],.16+random()*.61);
-    return {rig,points,next:target,dir:1,phase:'Walking',wait:0,pace:spec.speed,speed:0,
+    return {rig,points,hp:22,panic:0,next:target,dir:1,phase:'Walking',wait:0,pace:spec.speed,speed:0,
       showMood,district,ordinal:index,total,loop,crossing};
   }
   const walkers = mobility ? mobility.sidewalks.flatMap((points, block) => {
-    const population = block % 3 === 1 ? 1 : 2;
+    const population = 4;
     return Array.from({ length: population }, (_, index) => {
       const spec = pedestrians[(block * 3 + index) % pedestrians.length];
-      const body = makeWalker(spec, points, index, index * 2 + block % 2, population, `quadra-${block}`, true, false);
+      const body = makeWalker(spec, points, index, (index+block)%points.length, population, `quadra-${block}`, true, false);
       body.rig.g.userData.streetPedestrian = 'sidewalk';
       return body;
     });
@@ -270,6 +272,13 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
     audioAt = 0,
     vaporAt = 0,
     updates = 0;
+
+  // Neighbours sharing a pavement can slow each other without a city-wide pair scan.
+  const districtsById=new Map();
+  for(const body of walkers){
+    if(!districtsById.has(body.district))districtsById.set(body.district,[]);
+    districtsById.get(body.district).push(body);
+  }
 
   const occupiedSignals = new Map();
   const axisBit = (axis) => axis === 'x' ? 1 : 2;
@@ -339,6 +348,13 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
         const ahead = dx * slope.x + dz * slope.z;
         if (ahead > 0.48 && ahead < 8.5 && Math.hypot(dx, dz) < 8.8)
           speed = Math.min(speed, Math.max(0, (ahead - spec.size[2] / 2 - 0.6) * 1.35));
+      }
+      for(const patrol of patrols){
+        if(!patrol.visible)continue;
+        toward.subVectors(patrol.position,group.position);
+        const gap=slope.dot(toward);
+        if(gap>0 && gap<14 && Math.abs(slope.z*toward.x-slope.x*toward.z)<2.1)
+          speed=Math.min(speed,Math.max(0,(gap-spec.size[2]/2-2.6)*1.7));
       }
       for(const parked of vehicles){
         if(!parked.claimed||parked.wreck||!parked.group.visible)continue;
@@ -415,6 +431,7 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
       }
       body.bus=null;body.cooldown=time+50;
     }
+    if(body.panic>0)return false;
     if(body.loop && commuting && (body.cooldown||0)<time && i%3!==0){
       const bus=buses.find(b=>b.enabled&&b.speed<3&&b.group.position.distanceToSquared(p)<25);
       if(bus){body.bus=bus;body.ride=10;return true;}
@@ -436,7 +453,7 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
     for (const [i, body] of walkers.entries()) {
       const { rig } = body;
       const p = rig.g.position;
-      if(body.tumble)continue;
+      if(body.reaction)continue;
       const distance = p.distanceToSquared(observer);
       const allowed = mobility ? densityRank(i) < density : body.ordinal < Math.round(density * body.total);
       const nearby=p.distanceToSquared(player.pos);
@@ -446,7 +463,7 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
       if (!rig.g.visible && !body.crossingStarted) continue;
       body.wait -= dt;
       const close = player.pos.y < 1.5 && p.distanceToSquared(player.pos) < 1.85 ** 2;
-      const scared=(danger||player.atk)&&nearby<81&&!body.crossingStarted;
+      const scared=body.panic>0 || ((danger||player.st==='atk')&&nearby<81&&!body.crossingStarted);
       const filming=!scared&&!body.crossingStarted&&nearby<60&&(player.parkourTime>0||fame>=100&&i%5===0);
       if(filming&&!body.phone){
         body.phone=new THREE.Mesh(handset,screen);
@@ -491,10 +508,9 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
         const wait = waitingOnSignal || (crossing && trafficSignal(time, 0) !== 'red');
         body.phase = (close && !scared && !body.crossingStarted) || wait ? 'Waiting' : 'Walking';
         let speed = body.phase === 'Walking' ? body.pace*(scared?2.6:rain.visible?1.6:1) : 0;
-        for (const other of walkers)
+        for (const other of districtsById.get(body.district))
           if (
-            other !== body &&
-            other.district === body.district &&
+            other !== body && other.hp>0 &&
             other.rig.g.visible &&
             other.rig.g.position.distanceToSquared(p) < 0.91 ** 2
           )
@@ -551,16 +567,42 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
 
   return {
     vehicles,walkers,
+    createPatrol(spec){
+      const group=createVehicle(spec);
+      group.name='capangas';
+      group.visible=false;
+      box(group,0x231d36,1.25,.09,.28,0,1.56,-.21);
+      for(const s of [-1,1]){
+        box(group,0xff433c,.5,.11,.23,s*.32,1.65,-.21,true);
+        box(group,0xe03b35,.026,.12,2.1,s*.49*spec.size[0],.65,0);
+      }
+      patrols.push(group);
+      scene.add(group);
+      return group;
+    },
+    resetWalkers(){
+      for(const body of walkers){
+        if(body.reaction)body.rig.g.position.copy(body.reaction.origin);
+        resetWalker(body);
+      }
+    },
+    runOver(body,speed){
+      if(hurtWalker(body,Math.round(speed*2.2),player.pos,reportCrime,true))audio.play('block');
+    },
+    collision(){reportCrime(1,'COLISÃO');},
+    stolen(){reportCrime(2,'ROUBO DE VEÍCULO');},
     routine(seconds,fans,job,threat){
       dayTime=seconds%360;fame=fans;outfit=job;danger=threat;
       scene.userData.wetness=clamp(Math.min((dayTime-126)/5,(172-dayTime)/24),0,1);
       rain.visible=dayTime>126&&dayTime<148&&player.pos.y<58;
     },
     neighbor:()=>neighbor,
-    strike(actor, attack) {
+    strike(actor,attack,yaw) {
+      const hit=strikeWalkers(walkers,actor,attack,yaw,physics,reportCrime,fx,audio);
+      if(attack.radial)return hit;
       let target = null;
       let range = attack.range + .23;
-      const forwardX = Math.sin(actor.yaw), forwardZ = Math.cos(actor.yaw);
+      const forwardX = Math.sin(yaw), forwardZ = Math.cos(yaw);
       for (const entry of fleet) {
         const {group,spec} = entry;
         if (!group.visible || actor.hit.has(group) || actor.pos.y > group.position.y + spec.size[1] + .08) continue;
@@ -574,14 +616,17 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
         target = entry;
         contact.copy(probe);
       }
-      if (!target) return;
+      if (!target) return hit;
       actor.hit.add(target.group);
+      reportCrime(1,'DANO A VEÍCULO');
       target.struckAt = time;
       fx.burst(contact.x,contact.y,contact.z,6,fx.SM2);
       fx.pixel?.('sparks',contact.x,contact.y,contact.z,1,1.3);
       audio.play('block');
+      return true;
     },
     stepTraffic(dt, observer) {
+      for(const body of walkers)if(body.reaction || body.panic>0)advanceWalker(body,dt,player,physics);
       time += dt;
       const density = clamp(settings.population ?? 1, 0, 1);
       traffic(dt, density, observer, true);

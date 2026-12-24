@@ -127,7 +127,7 @@ export function createPlayerController({
   style,
   onDefeat,
   onEnemyDown,
-  onVehicleStrike,
+  onCityStrike,
   rails = [],
   climbs = [],
 }) {
@@ -380,7 +380,7 @@ export function createPlayerController({
     if (!spendDash(P.dash)) return false;
     const air = !P.grounded;
     const id = inputDir(),
-      T = pickTarget(id);
+      T = P.fleeing ? null : pickTarget(id);
     let dir = id || fwd();
     P.homing = false;
     if (T) {
@@ -677,9 +677,13 @@ export function createPlayerController({
     }
     return true;
   }
+  // Keep the rotating hit arc in phase with the fist and its trail.
+  function chargedSpin(t) {
+    return es((t-chargedAttack.hs)/.26)*Math.PI*2;
+  }
   function hitCheck(a) {
-    const fx = Math.sin(P.yaw),
-      fz = Math.cos(P.yaw);
+    const yaw = P.yaw + (a===chargedAttack ? chargedSpin(P.t) : 0);
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
     for (const e of E) {
       if (e.hp <= 0 || P.hit.has(e) || !hasLineTo(e)) continue;
       const dx = e.pos.x - P.pos.x,
@@ -691,9 +695,10 @@ export function createPlayerController({
       P.hit.add(e);
       P.attackContact = hurt(e, a, d > 0.01 ? new V3(dx / d, 0, dz / d) : new V3(fx, 0, fz)) || P.attackContact;
     }
-    onVehicleStrike?.(P, a);
+    if(onCityStrike?.(P,a,yaw))P.attackContact=true;
   }
   function shock() {
+    onCityStrike?.(P,{range:3.8,dmg:11,radial:true},P.yaw);
     audio.play('shock');
     fx.burst(P.pos.x, P.pos.y + 0.2, P.pos.z, 16, fx.SM);
     view.shake = 0.7;
@@ -1211,12 +1216,13 @@ export function createPlayerController({
         phone,
         at,
         step: P.step,
-        col: P.step % 2 ? [0.7, 0.4, 1] : [0.3, 0.75, 1],
+        col: at===chargedAttack ? [1,.58,.13] : P.step % 2 ? [0.7, 0.4, 1] : [0.3, 0.75, 1],
         trail: !phone && (at
           ? P.t >= at.hs - 0.04 && P.t <= at.he + 0.16
           : P.st === 'dash' || (P.st === 'free' && spd > 22)),
         tw: 1,
-        spin: at && at.spin ? clamp((P.t - at.hs) / 0.3, 0, 1) * Math.PI * 2 : 0,
+        spin: at===chargedAttack ? chargedSpin(P.t) :
+          at && at.spin ? clamp((P.t - at.hs) / 0.3, 0, 1) * Math.PI * 2 : 0,
       },
       rdt,
     );
