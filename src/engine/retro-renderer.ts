@@ -5,6 +5,8 @@ import {
   LinearFilter,
   DepthTexture,
   Vector3,
+  Vector4,
+  Color,
   Matrix4,
   type DirectionalLight,
   OrthographicCamera,
@@ -60,10 +62,14 @@ export class RetroRenderer {
     depthMap: { value: this.target.depthTexture },
     projection: { value: new Matrix4() },
     lightRay: { value: new Vector3() },
-    rayPower: { value: 0 },
+    traceEnabled: { value: false },
     nativeImage: { value: true },
     cameraUp: { value: new Vector3() },
-    eyeHeight: { value: 0 },
+    cameraWorld: { value: new Matrix4() },
+    horizon: { value: new Color() },
+    riverBounds: { value: new Vector4() },
+    sunlight: { value: 0 },
+    fineTrace: { value: true },
     wetness: { value: 0 },
     res: { value: new Vector2() },
     time: { value: 0 },
@@ -136,16 +142,23 @@ export class RetroRenderer {
     this.webgl.shadowMap.enabled = !this.lowQuality;
     const sun = scene.children.find(light => light.name === 'ItabunaSun') as DirectionalLight | undefined;
     const trace = sun && this.options.rays && !this.lowQuality;
-    this.uniforms.rayPower.value = 0;
+    this.uniforms.traceEnabled.value = Boolean(trace);
     this.uniforms.nativeImage.value = !this.options.pixels;
     this.uniforms.projection.value.copy(camera.projectionMatrix);
     if (trace) {
       camera.updateMatrixWorld();
       this.uniforms.cameraUp.value.set(0,1,0).transformDirection(camera.matrixWorldInverse);
-      this.uniforms.eyeHeight.value=camera.position.y;
+      this.uniforms.cameraWorld.value.copy(camera.matrixWorld);
+      const sky=scene.userData.citySky?.skyHorizon.value;
+      if(sky)this.uniforms.horizon.value.copy(sky).convertLinearToSRGB();
+      else this.uniforms.horizon.value.setRGB(.53,.68,.82);
+      const bounds=scene.userData.riverBounds;
+      if(bounds)this.uniforms.riverBounds.value.copy(bounds);
+      else this.uniforms.riverBounds.value.set(0,0,0,0);
+      this.uniforms.fineTrace.value=this.renderScale===1;
       this.uniforms.wetness.value=scene.userData.wetness??0;
       this.uniforms.lightRay.value.subVectors(sun.position, sun.target.position).transformDirection(camera.matrixWorldInverse);
-      this.uniforms.rayPower.value = Math.min(1, sun.intensity * .45);
+      this.uniforms.sunlight.value = Math.min(1, sun.intensity * .45);
     }
     if (this.lowQuality && !this.options.pixels && this.options.crt <= 0.001 && !this.options.palette) {
       this.webgl.render(scene, camera);

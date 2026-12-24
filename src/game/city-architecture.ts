@@ -1,3 +1,4 @@
+import { staticBounds } from './static-bounds';
 import { cityPaint } from './city-pixels';
 import * as THREE from 'three';
 import { addCitySign } from './city-sign.js';
@@ -384,7 +385,9 @@ export function buildCityArchitecture(parent: THREE.Object3D, layout: { cityPlan
         mesh.setMatrixAt(i, matrix);
         mesh.setColorAt(i, tint.setHex(color));
       });
-      mesh.computeBoundingSphere();
+      // Preserve the original centre for the existing ornament distance test.
+      if(part==='ornament')mesh.computeBoundingSphere();
+      staticBounds(mesh);
       group.add(mesh);
     }
   }

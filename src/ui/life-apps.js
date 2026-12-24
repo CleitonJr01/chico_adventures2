@@ -106,6 +106,18 @@ export function createApps(root,heading,change,report){
         line(d.visits.length+' de '+v.locations.length+' locais visitados');
         if(life.target)title('Destino a '+distance(life.target)+' em linha reta');
         button('Limpar GPS',()=>life.guide(),busy||!life.target);
+        if(life.freerun){
+          const key=a=>life.controls.code(a);
+          title('Parkour e transporte');
+          line(key('interact')+' para montar ou descer. '+key('trick')+' para saltar em movimento ou fazer manobras no ar. Saltar da moto de entrega encerra o turno.');
+          line('Pule segurando '+key('interact')+' para agarrar a barra ou segurar uma beirada. Balance e pule para soltar. Segure o salto ao cair num toldo ou guarda-sol.');
+          const closest=list=>list.reduce((a,b)=>Math.hypot(a.x-x,a.z-z)<Math.hypot(b.x-x,b.z-z)?a:b);
+          const {bars,facades,roofs}=life.freerun;
+          for(const [name,point] of [...life.nearestRides(x,z),['Balanço e trampolim',closest(bars)],['Janela e placa',closest(facades)],['Telhado inclinado',closest(roofs)]]){
+            const at=[point.x,point.high||.12,point.z];
+            button('⌖ '+name+' • '+distance(at),()=>life.guide(name,at),busy);
+          }
+        }
         districts.forEach(([name,theme],j)=>{
           title(name+' / '+theme);
           for(const a of v.locations.filter(a=>a.district===j)){
@@ -131,6 +143,8 @@ export function createApps(root,heading,change,report){
         if(!wallet.ledger.length)line('Sem movimentações.');
         wallet.ledger.forEach(e=>line((e.amount>0?'+':'')+e.amount+'   /   '+e.label));break;
       case 3:
+        button('Matos • chamar ou dispensar parceiro',life.inviteMatos,busy||!!v.current);
+        line((d.victories||0)+' vitórias • Furacão com 3 e Cometa com 8');
         button('☎ Ligar para Matos',()=>{p.message('Matos • Passa na oficina! Tem uma moto te esperando.');return life.guide('Oficina de Matos',v.locations.find(a=>a.kind==='workshop').at);});
         button('☎ Ligar para Nox',()=>{p.message('Nox • Consegue despistar os capangas e entregar a maleta?');return life.accept(9);});
         button('☎ Seu Gil • ponto de táxi',()=>life.accept(3),busy);

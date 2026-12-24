@@ -2,7 +2,7 @@ import * as T from 'three';
 import {streetVehicles} from './street-vehicles';
 import {createVehicleWorkshop} from './vehicle-models';
 import {createCastRig} from './rig';
-import {createCarEntry,pullDuration} from './car-entry';
+import {createCarEntry,pullDuration,driverDoorZ} from './car-entry';
 import {inRiver} from './river';
 
 const {clamp,smoothstep}=T.MathUtils;
@@ -74,11 +74,11 @@ export function createStreetDrive({scene,cast,city,player:p,physics,controls,fx,
   depot();
   life.work.assignTaxi(taxi);
   function nearby(){
-    if(life.venues.current||(life.work.active>=0&&life.work.active!==3)||life.delivery||life.dates.active||p.st!=='free'||!p.grounded||p.pos.y>.58||p.swimming)return;
+    if(p.mounted||life.venues.current||(life.work.active>=0&&life.work.active!==3)||life.delivery||life.dates.active||p.st!=='free'||!p.grounded||p.pos.y>.58||p.swimming)return;
     let best,score=Infinity;
     for(const v of city.vehicles){
       if(life.work.active===3 && v!==taxi)continue;
-      if(!v.group.visible||v.spec.model==='bus'||v.wreck||(!v.enabled&&!parked.has(v)))continue;
+      if(!v.group.visible||v.wreck||(!v.enabled&&!parked.has(v)))continue;
       local.subVectors(p.pos,v.group.position).applyAxisAngle(up,-v.group.rotation.y);
       const d=Math.hypot(Math.max(0,Math.abs(local.x)-v.spec.size[0]/2),Math.max(0,Math.abs(local.z)-v.spec.size[2]/2));
       // Stop the visibility ray just outside the body, including at arm's length.
@@ -95,7 +95,7 @@ export function createStreetDrive({scene,cast,city,player:p,physics,controls,fx,
     const pref=local.subVectors(p.pos,v.group.position).applyAxisAngle(up,-yaw).x>0?1:-1;
     for(const s of pulling?[pref]:[pref,-pref]){
       for(const z of [0,-.86,.87]){
-        stepOut.set(s*w,.15,z).applyAxisAngle(up,yaw).add(v.group.position);
+        stepOut.set(s*w,.15,z+driverDoorZ(v.spec)).applyAxisAngle(up,yaw).add(v.group.position);
         if(physics.freeToStand(stepOut)&&!inRiver(stepOut.x,stepOut.z)){
           if(pulling&&!entry.plan(v,s,stepOut))continue;
           side=s;return true;
@@ -106,8 +106,8 @@ export function createStreetDrive({scene,cast,city,player:p,physics,controls,fx,
   }
   function door(rear=false){
     const [w,h,d]=car.spec.size;
-    const top=h*(car.spec.model==='taxi'?.77:.92);
-    const front=rear?-.26:car.spec.model==='pickup'?.73:.58;
+    const top=h*({taxi:.77,truck:.78}[car.spec.model]??.92);
+    const front=rear?-.26:driverDoorZ(car.spec)+.53;
     hinge.position.set(side*w*.477,0,front);
     hinge.rotation.y=0;
     hinge.scale.y=top/1.34;
@@ -169,6 +169,9 @@ export function createStreetDrive({scene,cast,city,player:p,physics,controls,fx,
   }
   function release(wreck){
     const v=car;
+    const body=v.group.getObjectByName('suspension');
+    if(body){body.rotation.set(0,0,0);body.position.y=0;}
+    for(const {hub} of v.group.userData.wheels)hub.rotation.y=0;
     if(v===taxi && wreck && life.work.active===3)life.work.cancel();
     v.wreck=wreck;v.parkTime=0;
     v.hitbox.set(v.group.position,v.group.rotation.y,!wreck);
@@ -250,9 +253,24 @@ export function createStreetDrive({scene,cast,city,player:p,physics,controls,fx,
     }
     if(hinge.parent)shut();
     const [x,z]=controls.movement();
+    const before=speed;
     const move=integrateDrive(speed,turn,z,x,controls.held('jump'),dt);
-    speed=move.speed;turn=move.turn;
-    const heading=yaw+move.rotation;
+    speed=Math.min(car.spec.model==='bus'?15:car.spec.model==='truck'?18:24,move.speed);turn=move.turn;
+    const bus=car.spec.model==='bus',truck=car.spec.model==='truck';
+    const heading=yaw+move.rotation*(bus?.67:truck?.76:1);
+    const body=g.getObjectByName('suspension');
+    if(body){
+      const ease=1-Math.exp(-dt*(bus?4:truck?7:11));
+      const load=clamp((before-speed)/(dt*18),-1,1);
+      const roll=turn*clamp(speed/13,-1,1)*(bus?.061:truck?.036:.023);
+      const bounce=truck?.014*Math.sin(age*14)*Math.min(1,Math.abs(speed)/6):0;
+      body.rotation.x+=(load*(truck?.047:bus?.019:.028)-body.rotation.x)*ease;
+      body.rotation.z+=(-roll-body.rotation.z)*ease;
+      body.position.y+=((bounce-Math.abs(load)*(bus?.037:.014))-body.position.y)*ease;
+    }
+    for(const {hub} of g.userData.wheels)if(hub.position.z>0){
+      hub.rotation.order='YXZ';hub.rotation.y=-turn*(bus?.29:.42);
+    }
     const travel=speed*dt;
     next.set(Math.sin(heading)*travel,0,Math.cos(heading)*travel).add(g.position);
     let obstacle=probe(next,heading);
@@ -309,7 +327,7 @@ export function createStreetDrive({scene,cast,city,player:p,physics,controls,fx,
     if(!car){
       const v=nearby();
       if(v===taxi){hud.interact('táxi',key,'Entrar no');return;}
-      if(v)hud.interact('carro',key,parked.has(v)?'Entrar no':'Tomar o');
+      if(v)hud.interact(({bus:'ônibus',truck:'caminhão'})[v.spec.model]||'carro',key,parked.has(v)?'Entrar no':'Tomar o');
       return;
     }
     const m=p.m;
@@ -322,9 +340,10 @@ export function createStreetDrive({scene,cast,city,player:p,physics,controls,fx,
       life.work.drawFare(speed,car.integrity);
       return;
     }
-    hud.interact(phase==='drive'?'carro':null,key,'Sair do');
-    hud.objective({chapter:'Itabuna • Volante',title:Math.round(Math.abs(speed)*3.6)+' km/h · Carro '+Math.ceil(car.integrity)+'%',
-      hint:phase==='drive'?`${keyName('fwd')}/${keyName('back')} acelerar e ré • ${keyName('left')}/${keyName('right')} virar • ${keyName('jump')} frear`:phase==='enter'?'Entrando no carro…':'Saindo do carro…',seconds:null,count:null,progress:null});
+    const vehicle=({bus:'ônibus',truck:'caminhão',taxi:'táxi'})[car.spec.model]||'carro';
+    hud.interact(phase==='drive'?vehicle:null,key,'Sair do');
+    hud.objective({chapter:'Itabuna • '+vehicle,title:Math.round(Math.abs(speed)*3.6)+' km/h · Integridade '+Math.ceil(car.integrity)+'%',
+      hint:phase==='drive'?`${keyName('fwd')}/${keyName('back')} acelerar e ré • ${keyName('left')}/${keyName('right')} virar • ${keyName('jump')} frear • ${keyName('trick')} saltar`:phase==='enter'?'Entrando no carro…':'Saindo do carro…',seconds:null,count:null,progress:null});
   }
   function reset(){
     if(car)release(false);
@@ -338,5 +357,19 @@ export function createStreetDrive({scene,cast,city,player:p,physics,controls,fx,
     fx.burst(p.pos.x,p.pos.y+.85,p.pos.z,6,fx.SM2);
     if(!car.integrity)explode();
   }
-  return {interact,step,draw,reset,damage};
+  function leap(){
+    if(!car||phase!=='drive'||life.work.boarding)return;
+    const v=car,exit=v.group.position.clone();
+    exit.y+=v.spec.size[1]+.08;
+    if(!physics.freeToStand(exit)){hud.message('Sem espaço sobre o veículo');return;}
+    const momentum=speed,angle=v.group.rotation.y;
+    stepOut.copy(exit);
+    release(false);
+    p.vel.set(Math.sin(angle)*momentum,12,Math.cos(angle)*momentum);
+    p.jumps=1;p.parkourTime=2;p.boostTime=.55;p.gesture='double';p.takeoff=.26;
+    audio.play('wallJump');
+  }
+  return {interact,step,draw,reset,damage,leap,
+    get model(){return phase==='drive'?car.spec.model:null;}
+  };
 }

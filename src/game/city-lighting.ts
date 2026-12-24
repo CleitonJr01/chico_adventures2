@@ -58,7 +58,9 @@ export function createCityLighting(scene: THREE.Scene, horizon: number, art?: Ch
         }`,
     }),
   );
-  sky.renderOrder = -5;
+  // Render the opaque sky after buildings so hidden cloud fragments can
+  // fail the depth test before running the procedural sky shader.
+  sky.renderOrder = 5;
   scene.add(sky);
 
   const diskMaterial = new THREE.MeshBasicMaterial({ color: 0xffe79b, fog: false, toneMapped: false });
@@ -98,6 +100,8 @@ export function createCityLighting(scene: THREE.Scene, horizon: number, art?: Ch
   let lastUpdate = -Infinity;
   let period = 'Dia';
   const offset = new THREE.Vector3();
+  const right = new THREE.Vector3(), up = new THREE.Vector3();
+  const texel = (sun.shadow.camera.right-sun.shadow.camera.left)/sun.shadow.mapSize.x;
   const buckets: { at: THREE.Vector3; distance: number }[] = [];
   const moon = new THREE.Color(0xd6e1fb);
   const gold = new THREE.Color(0xffeb8f);
@@ -142,10 +146,17 @@ export function createCityLighting(scene: THREE.Scene, horizon: number, art?: Ch
       lights.forEach((lamp, index) => {
         const nearest = light.night > .06 ? buckets[index] : undefined;
         if (nearest) lamp.position.copy(nearest.at);
-        lamp.intensity = nearest ? 45 * light.night * Math.max(0, 1 - Math.sqrt(nearest.distance) / 25) : 0;
+        lamp.intensity = nearest ? 57 * light.night * (1-THREE.MathUtils.smoothstep(Math.sqrt(nearest.distance), 3, 23)) : 0;
       });
     }
-    sun.position.copy(sun.target.position).add(offset);
+    // Anchor the shadow grid to the city, not to subpixel camera motion.
+    right.crossVectors(sun.up,offset).normalize();
+    up.crossVectors(offset,right).normalize();
+    const target=sun.target.position;
+    const x=target.dot(right),y=target.dot(up);
+    target.addScaledVector(right,Math.round(x/texel)*texel-x);
+    target.addScaledVector(up,Math.round(y/texel)*texel-y);
+    sun.position.copy(target).add(offset);
     return period;
   }
   return { sun, followLight, lampPositions, glowing };

@@ -1,8 +1,10 @@
+import {rideBody} from './ride-collision';
 import {createWorkPack} from './work-pack';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {rideMotion,advanceRide} from './ride-performance';
 import * as T from 'three';
-import {integrateDrive} from './street-drive';
-import {animRig,createCastRig} from './rig';
+import {handleRide} from './ride-handling';
+import {animRig,createCastRig,holdMeal} from './rig';
 import {careers,levelFor} from './nerd-profile';
 
 const street=(x,z)=>[x,.12,z];
@@ -31,7 +33,7 @@ export function workRoutes(climbs) {
     [['Gravar abertura',street(-25,-1)],['Filmar a laje',roof(-39,2)],['Publicar na lan house',street(25,-90)]],
   ];
 }
-export function createWork({player,physics,scene,cast,controls,profile,jobs,enemies,climbs,hud,mission},capture) {
+export function createWork({player,physics,city,scene,cast,controls,profile,jobs,enemies,climbs,hud,mission},capture) {
   const routes=workRoutes(climbs);
   let task=null,taxi,boarding=null,bikeSpeed=0,steering=0;
   const bike=new T.Group(), prop=new T.Group();
@@ -69,7 +71,9 @@ export function createWork({player,physics,scene,cast,controls,profile,jobs,enem
   bike.position.fromArray(routes[2][0][1]);
   dye.color.setHex(careers[2][3]);
   scene.add(bike,prop);
-  const bikeBody=physics.solidBox([.54,1.09,1.65]);
+  const deliveryBike=rideBody(physics,[.74,1.29,1.85]);
+  city.smallVehicles?.push(bike);
+  const bikeBody=deliveryBike.solid;
   bikeBody.set(bike.position);
   const assets=[prop,person];
   const hide=()=>assets.forEach(m=>m.visible=false);
@@ -99,6 +103,7 @@ export function createWork({player,physics,scene,cast,controls,profile,jobs,enem
     }
     task=boarding=null;
     bikeSpeed=steering=0;
+    if(driving()){player.m.rideMotion=null;player.m.g.rotation.z=bike.rotation.z=0;}
     player.m.riding=false;
     pack.equip(-1);
     fight=false; id=-1; index=0; jobs.reset(); hide();
@@ -126,7 +131,7 @@ export function createWork({player,physics,scene,cast,controls,profile,jobs,enem
       if(player.st!=='free'||player.pos.y>1){hud.message('Pare no ponto para embarcar');return true;}
       player.lock=null;
       bikeBody.set(bike.position,0,false);
-      player.m.riding=true;
+      player.m.riding=true;player.m.rideMotion=rideMotion('Moto');
       player.pos.copy(bike.position);
       player.yaw=bike.rotation.y;
       player.vel.setScalar(0);
@@ -227,13 +232,11 @@ export function createWork({player,physics,scene,cast,controls,profile,jobs,enem
     drive(dt) {
       player.inv=Math.max(0,player.inv-dt);
       const [x,z]=controls.movement();
-      const move=integrateDrive(bikeSpeed,steering,z,x,controls.held('jump'),dt);
-      bikeSpeed=T.MathUtils.clamp(move.speed,-6,18);
+      const braking=controls.held('jump');
+      const move=handleRide('Moto',18,bikeSpeed,steering,z,x,braking,dt);
       steering=move.turn;
-      player.yaw+=move.rotation;
-      player.vel.x=Math.sin(player.yaw)*bikeSpeed;
-      player.vel.z=Math.cos(player.yaw)*bikeSpeed;
-      physics.move(player,dt,1);
+      bikeSpeed=deliveryBike.move(player,move.speed,move.rotation,dt);
+      advanceRide(player.m.rideMotion,bikeSpeed,steering,braking,dt);
     },
     draw(now,visible,dt) {
       hide();
@@ -244,7 +247,10 @@ export function createWork({player,physics,scene,cast,controls,profile,jobs,enem
       cargo.material.color.setHex(careers[outfit][3]);
       if(id<0)return;
       if(driving()){
-        bike.position.copy(player.m.g.position);bike.rotation.y=player.yaw;
+        const m=player.m;
+        bike.position.copy(m.g.position);bike.rotation.set(0,player.yaw,m.rideMotion.lean*.34,'YXZ');
+        m.g.rotation.z=bike.rotation.z;m.g.translateZ(-.14);
+        holdMeal(m,m.g.localToWorld(point.set(0,1.14,.608).divideScalar(m.g.scale.x)),1,.29);
         player.m.g.visible=true;
       }
       if(id===3 && (index<=1||boarding)){

@@ -187,11 +187,12 @@ test('rio mantém as pontes secas, os cascos flutuantes e empurra o nadador',asy
   assert.ok(inRiver(0,137)&&!inRiver(0,130)&&!inRiver(140,137));
   const scene=new Scene(),boats=[];
   const physics={
+    chassis:()=>()=>undefined,
     solidBox(){const q=new Vector3();boats.push(q);return {set:pos=>q.copy(pos)}},
     move(p,dt){p.pos.addScaledVector(p.vel,dt)}
   };
   const river=createRiver(scene,physics,{burst(){}});
-  assert.equal(boats.length,4);
+  assert.equal(boats.length,6);
   const start=boats.map(v=>v.clone());
   const player={pos:new Vector3(0,0,137),vel:new Vector3(),swimming:true,bobRate:-1,bob:0};
   for(let i=0;i<60;i++){
@@ -674,4 +675,72 @@ test('elenco • pés no chão e articulações válidas durante a preparação 
       }
     }
   }
+});
+
+test('caminhão • seis rodas independentes no chão, cabine e baú dentro do gabarito',async t=>{
+  const {createVehicleWorkshop}=await import('../src/game/vehicle-models.js');
+  const context=new Proxy({},{get:(obj,key)=>obj[key]??(()=>{})});
+  const old=globalThis.document;
+  globalThis.document={createElement:()=>({getContext:()=>context})};
+  t.after(()=>{if(old)globalThis.document=old;else delete globalThis.document;});
+  const workshop=createVehicleWorkshop();
+  const spec={model:'truck',color:0xe6653d,size:[2.28,2.85,5.4]};
+  const truck=workshop.create(spec);
+  const {wheels}=truck.userData;
+  assert.equal(new Set(wheels.map(w=>w.hub)).size,6);
+  assert.equal(wheels.filter(w=>w.hub.position.z>0).length,2);
+  for(const {hub,radius} of wheels){
+    const bounds=new Box3().setFromObject(hub,true);
+    assert.ok(Math.abs(bounds.min.y)<.001);
+    assert.ok(Math.abs(bounds.max.y-2*radius)<.001);
+    assert.equal(hub.children[0].geometry,wheels[0].hub.children[0].geometry);
+  }
+  const shell=truck.getObjectByName('vehicle-shell');
+  truck.updateMatrixWorld();
+  const size=new Box3().setFromObject(shell,true).getSize(new Vector3());
+  for(const [i,length] of size.toArray().entries()){
+    assert.ok(Math.abs(length-spec.size[i])<.35);
+  }
+  const cargo=truck.getObjectByName('suspension').children.filter(m=>m.material.map&&Math.abs(m.rotation.y)>1&&Math.abs(m.rotation.y)<2);
+  assert.equal(cargo.length,2);
+  assert.equal(cargo[0].material,cargo[1].material);
+});
+
+test('luz da cidade • grade de sombras estável e postes com queda suave à noite',async()=>{
+  const {createCityLighting}=await vite.ssrLoadModule('/src/game/city-lighting.ts');
+  const scene=new Scene();
+  const {sun,followLight,lampPositions}=createCityLighting(scene,400);
+  const lamp=scene.children.find(o=>o.isPointLight);
+  const point=new Vector3();
+  lampPositions.push(new Vector3(0,4,0));
+  followLight(point,80);
+  assert.equal(lamp.intensity,0);
+  const direction=sun.position.clone().sub(sun.target.position);
+  const axis=new Vector3().crossVectors(sun.up,direction).normalize();
+  const texel=(sun.shadow.camera.right-sun.shadow.camera.left)/sun.shadow.mapSize.x;
+  for(const [fraction,expected] of [[.25,0],[.75,1],[-.78,-1]]){
+    followLight(point.copy(axis).multiplyScalar(fraction*texel),80);
+    assert.ok(Math.abs(sun.target.position.dot(axis)-expected*texel)<1e-8);
+    assert.ok(sun.position.clone().sub(sun.target.position).distanceTo(direction)<1e-8);
+  }
+  followLight(point.set(0,0,0),230);
+  assert.ok(lamp.intensity>0);
+  followLight(point.set(22.6,0,0),231);
+  assert.ok(lamp.intensity<.01);
+});
+
+test('caixas instanciadas preservam as dimensões e a visibilidade independente',async()=>{
+  const {createStreetCombat}=await vite.ssrLoadModule('/src/game/street-combat.js');
+  const scene=new Scene();
+  createStreetCombat({scene,profile:{data:{}},mission:{friend:{}},
+    player:{m:{hdR:new Group()}},physics:{solidBox:()=>({set(){}})}});
+  assert.equal(scene.children.length,8);
+  const [first,second]=scene.children;
+  assert.equal(first.geometry,second.geometry);
+  assert.equal(first.count,15);
+  first.visible=false;
+  assert.ok(second.visible);
+  const size=new Box3().setFromObject(second).getSize(new Vector3());
+  assert.ok(Math.abs(size.x-.859)<.001&&Math.abs(size.z-1.02)<.001);
+  assert.ok(size.y>.8&&size.y<.9);
 });

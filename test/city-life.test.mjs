@@ -100,7 +100,7 @@ test('cidade • interiores, refeições, encontros e turnos',async t=>{
   const active=new Set();
   const life=createCityLife({scene,camera,cast,plan:layout.cityPlan,climbs:layout.climbs,player,clock,wallet,
     renderer:{canvas:{},render(){}},mission:{guideTo(){}},
-    physics:{freeToStand:()=>true,cameraFraction:()=>1,solidBox(size){return {set(p,yaw,on=true){if(on)active.add(size);else active.delete(size);}};},step(){}},
+    physics:{chassis:()=>()=>undefined,freeToStand:()=>true,cameraFraction:()=>1,solidBox(size){return {set(p,yaw,on=true){if(on)active.add(size);else active.delete(size);}};},step(){}},
     city:{},enemies:{liveCount:0,workCount:0,setWorkRoster(list){this.workCount=list.length;}},profile:createProfile(wallet,{getItem(){}}),jobs:{active:-1,reset(){}},
     hud:{message(){},interact(){},dialog(){},objective(){}},controls:{code:()=>"KeyF",clear(){}},placePlayer(at){player.pos.fromArray(at);}});
   const {venues,actions}=life;
@@ -149,6 +149,23 @@ test('cidade • interiores, refeições, encontros e turnos',async t=>{
     venues.exit();
     assert.equal(active.size,1); // Parked motorcycle
   }
+
+  await t.test('metrô cobra uma vez, fecha as portas e entrega nos três destinos',async()=>{
+    const {lines}=await vite.ssrLoadModule('/src/game/metro.js');
+    for(const [i,line] of lines.entries()){
+      venues.enter(venues.locations.find(v=>v.kind==='subway'));
+      player.pos.set(1,62,-10-i*6);
+      cash=1;life.interact();assert.equal(life.transit,false);
+      cash=7;life.interact();life.interact();
+      assert.equal(cash,5);assert.equal(life.transit,true);
+      advance(.7);life.draw(0,1/30,true);
+      assert.ok(player.m.g.position.x>2.6);
+      assert.equal(venues.metro.group.position.z,0);
+      advance(1);assert.ok(venues.metro.group.position.z>0);
+      advance(1);assert.ok(!life.transit&&!venues.current);
+      assert.deepEqual(player.pos.toArray(),line.at);
+    }
+  });
 
   await t.test('iFome cobra apenas na entrega e espera a animação',()=>{
     cash=10;player.hp=6;
@@ -252,4 +269,130 @@ test('cidade • interiores, refeições, encontros e turnos',async t=>{
     gas=-1;step(5);
     assert.ok(cab.position.z<parked.z);
   });
+});
+
+test('rotinas mantêm destinos independentes e retomam o passeio após a chuva',async()=>{
+  const {routineAt,citizenRoutes}=await vite.ssrLoadModule('/src/game/citizen-routes.js');
+  const {makeCityMobility}=await vite.ssrLoadModule('/src/game/city-traffic.ts');
+  const plan=layout.cityPlan,mobility=makeCityMobility(plan);
+  const route=citizenRoutes(mobility,plan,destinations(plan));
+  assert.deepEqual([0,90,115,162,200].map(t=>routineAt(t,false)),['work','lunch','square','home','home']);
+  assert.equal(routineAt(127,true),'cover');
+  const [a,b]=mobility.sidewalks.slice(0,2).map(points=>({points}));
+  const p=a.points[0].clone();
+  const first=route(a,0,p,'work'),snapshot=first.clone();
+  route(b,1,b.points[0],'home');
+  assert.ok(first.equals(snapshot));
+  for(const activity of ['work','lunch','cover','square','home']){
+    for(let i=0;i<200;i++){
+      p.copy(route(a,0,p,activity));
+      if(a.route.length===1)break;
+    }
+    assert.equal(a.route.length,1);
+    assert.equal(a.activity,activity);
+    if(activity!=='cover')assert.ok(p.distanceTo(a.address[activity])<1);
+  }
+});
+
+test('circuito com vãos livres, toldos e rampas e três paradas distintas',async()=>{
+  const {prepareFreerun}=await vite.ssrLoadModule('/src/game/freerun.js');
+  const {lines}=await vite.ssrLoadModule('/src/game/metro.js');
+  const map=(await vite.ssrLoadModule('/src/game/planned-city.ts')).createPlannedCity();
+  const {bars,springs,facades,roofs}=prepareFreerun(map);
+  assert.ok(bars.length>1&&facades.length>1&&roofs.length>1);
+  assert.equal(bars.length,springs.length);
+  for(const {x,z} of facades){
+    const frame=map.platforms.filter(p=>p.parkour&&p.x===x&&p.z===z);
+    assert.equal(frame.length,2);
+    assert.ok(frame[1].base-frame[0].h>=2);
+  }
+  assert.ok(roofs.every(r=>map.ramps.includes(r)&&r.low<r.high));
+  assert.equal(new Set(lines.map(l=>l.at.join(','))).size,3);
+});
+
+test('poses de transporte são distintas e não acumulam rotações entre quadros',async()=>{
+  const {rideMotion,advanceRide,ridePose}=await vite.ssrLoadModule('/src/game/ride-performance.js');
+  const samples=new Set();
+  for(const kind of ['Bicicleta','Skate','Patins','Carrinho','Moto','Barco']){
+    const poses=[];
+    for(const fps of [30,60,120]){
+      const motion=rideMotion(kind);
+      for(let i=0;i<fps;i++)advanceRide(motion,6,.35,false,1/fps);
+      const pose={};ridePose(pose,motion);
+      const copy={...pose};
+      ridePose(pose,motion);
+      assert.deepEqual(pose,copy);
+      assert.ok(Object.values(pose).every(Number.isFinite));
+      poses.push(pose);
+      const phase=motion.phase;
+      advanceRide(motion,0,0,true,1/fps);
+      assert.equal(motion.phase,phase);
+    }
+    for(const k in poses[0])for(const p of poses.slice(1))assert.ok(Math.abs(p[k]-poses[0][k])<.014,kind+' '+k);
+    samples.add(JSON.stringify(poses[0]));
+  }
+  assert.equal(samples.size,6);
+});
+
+test('veículos leves testam a frente em movimento, ré e curvas sem atravessar obstáculos',async()=>{
+  const {rideBody}=await vite.ssrLoadModule('/src/game/ride-collision.js');
+  const {Vector3}=await import('three');
+  const p={pos:new Vector3(),vel:new Vector3(),yaw:0};
+  const physics={
+    solidBox:()=>({handle:7}),
+    chassis(w,h,d,own){
+      assert.equal(own,7);
+      return (at,yaw)=>at.z+d/2>1.75||at.z-d/2<-.7||at.x>.38 ? 0 : undefined;
+    },
+    move(p,dt){p.pos.addScaledVector(p.vel,dt);}
+  };
+  const cart=rideBody(physics,[.72,1.18,1.16],.99);
+  assert.equal(cart.move(p,3,0,1/60),3);
+  assert.equal(cart.move(p,10,0,1/60),0);
+  const stopped=p.pos.z;
+  assert.ok(stopped>=.05&&stopped+.99+.58<=1.75);
+  assert.equal(cart.move(p,-3,0,1/60),-3);
+  assert.ok(p.pos.z<stopped);
+  cart.move(p,1,.6,1/60);
+  assert.ok(p.yaw>0&&Math.sin(p.yaw)*.99+p.pos.x<=.38);
+  p.yaw=0;p.pos.setScalar(0);
+  const bike=rideBody(physics,[.7,1.2,1.2]);
+  assert.equal(bike.move(p,-4,0,1/30),0);
+  assert.ok(p.pos.z-.6>=-.7);
+});
+
+test('manobra parado, curva rápida, desaceleração, freio e ré nos cinco transportes',async()=>{
+  const {handleRide}=await import('../src/game/ride-handling.js');
+  for(const [kind,max] of Object.entries({Bicicleta:15,Skate:13,Patins:12,Carrinho:10,Moto:23})){
+    const run=(speed,turn,gas,steer,brake=false)=>handleRide(kind,max,speed,turn,gas,steer,brake,1/60);
+    const pivot=run(0,0,0,1);
+    assert.ok(pivot.rotation<0&&pivot.speed===0,kind);
+    assert.ok(run(max,1,1,1).rotation>run(4,1,1,1).rotation,kind);
+    let speed=0;
+    for(let i=0;i<150;i++)speed=run(speed,0,1,0).speed;
+    assert.equal(speed,max);
+    assert.ok(run(speed,0,0,0).speed>run(speed,0,1,0,true).speed);
+    for(let i=0;i<90;i++)speed=run(speed,0,1,0,true).speed;
+    assert.equal(speed,0);
+    for(let i=0;i<60;i++)speed=run(speed,0,-1,0).speed;
+    assert.equal(speed,-4);
+    assert.ok(run(speed,1,-1,1).rotation>0);
+  }
+});
+
+test('contato com piso plano preserva o embalo somente com caminho livre',async()=>{
+  const {rideBody}=await vite.ssrLoadModule('/src/game/ride-collision.js');
+  const {Vector3}=await import('three');
+  const p={pos:new Vector3(),vel:new Vector3(),yaw:0,grounded:true};
+  let clear=true;
+  const ride=rideBody({
+    solidBox:()=>({handle:1}),chassis:()=>()=>undefined,
+    move(){ /* Simula um passo consumido pelo contato vertical. */ },
+    ridePathClear:()=>clear
+  },[.67,1.22,1.92]);
+  assert.equal(ride.move(p,6,0,1/60),6);
+  assert.equal(p.pos.z,.1);
+  clear=false;
+  assert.equal(ride.move(p,6,0,1/60),0);
+  assert.equal(p.pos.z,.1);
 });

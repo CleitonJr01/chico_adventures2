@@ -1,3 +1,4 @@
+import {ridePose} from './ride-performance';
 import { defaults, caneGeometry, rifleGeometry, sheetGeometry, sheetMaterial, villains } from './sheet-models';
 import { enemyPose } from './enemy-performance';
 import { finishCharacter } from './model-finish';
@@ -250,7 +251,7 @@ export function animRig(m, s, rdt) {
     T.lsz = 0.3;
     T.rsz = -0.3;
     T.lex = T.rex = -0.3 - 1.2 * u;
-    T.llx = -0.4 - (u > 0.5 ? 0.8 : 0);
+    T.llx = -0.4 - .8*es((u-.32)/.35);
     T.rlx = 0.5;
     T.lkx = 1.1;
     T.rkx = 1.3;
@@ -317,11 +318,36 @@ export function animRig(m, s, rdt) {
       T.rkx += Math.max(0, -cross) * .44;
       T.hz += cross * .12;
     }
+    if(md==='swing'){
+      const pump=Math.sin(m.g.rotation.x)*Math.cos(m.g.rotation.y);
+      Object.assign(T,{y:.36,hx:-.08,hd:-.18,hz:0,ty:.08*pump,rt:0,
+        lsx:-3.02,rsx:-3.02,lsz:-.27,rsz:.27,lex:-.12,rex:-.12,
+        llx:-.36-.47*pump,rlx:-.19-.44*pump,lkx:.76-.28*pump,rkx:.51-.21*pump});
+    }
+    if(md==='mantle'){
+      const pull=Math.sin(Math.PI*s.u),knee=es((s.u-.17)/.32)*(1-es((s.u-.64)/.36));
+      T.ty=(s.vault?.74:.35)*pull;T.hz=(s.vault?-.56:-.16)*pull;
+      T.hx=.21+.72*pull;T.hd=-.39*pull;
+      T.llx=-.31-1.33*knee;T.lkx=.32+1.2*knee;
+      T.rlx=.53-1.27*es((s.u-.46)/.49);T.rkx=.36+.83*pull;
+      T.lsz+=s.vault?.89*pull:.21*pull;
+    }
+    if(md==='wall'&&s.verticalWall){
+      const stride=Math.sin(s.t*17);
+      Object.assign(T,{hx:.3,hd:-.48,hz:0,ty:stride*.24,lsx:-1.75+stride,rsx:-1.75-stride,
+        llx:-.81-stride*.78,rlx:-.81+stride*.78,lkx:1.15+stride*.41,rkx:1.15-stride*.41});
+    }
     if (md === 'hang' || md === 'climb') {
       const rung = md === 'climb' && Math.abs(s.climbRate ?? 0) > .1 ? Math.sin(tt * 11) : 0;
       Object.assign(T, { y: .35, hx: -.04, hd: -.17, hz: rung * .05, ty: -rung * .12,
         lsx: -2.84 + rung * .29, lex: -.28, lsz: .18, rsx: -2.84 - rung * .29, rex: -.28, rsz: -.18,
         llx: -.23 + rung * .21, rlx: -.23 - rung * .21, lkx: .48, rkx: .48 });
+    }
+    if(md==='hang'&&s.shimmy){
+      const cycle=Math.sin(s.gripTravel*10);
+      T.hz=s.shimmy*.13;T.ty=.18*cycle;T.hd=-.26;T.headYaw=s.shimmy*.54;
+      T.llz=.15+.19*cycle;T.rlz=-.15+.19*cycle;
+      T.lkx+=.36*(1+cycle);T.rkx+=.36*(1-cycle);
     }
     if (m.throwPose && md === 'free' && !s.phone) {
       const {time,pizza} = m.throwPose;
@@ -411,6 +437,7 @@ export function animRig(m, s, rdt) {
       lsz: bike ? -.23 : .14, rsz: bike ? .23 : -.14,
     });
   }
+  if(m.rideMotion&&!s.phone)ridePose(T,m.rideMotion);
   const ap = (o, p, v) => {
     o.rotation[p] += (v - o.rotation[p]) * k;
   };
@@ -455,7 +482,8 @@ export function animRig(m, s, rdt) {
     m.root.position.z += ((grip ? .072 * grip : 0) - m.root.position.z) * k;
     if (grip > .01) {
       m.savedArms=[m.sL,m.sR,m.eL,m.eR].map(joint=>[joint,joint.quaternion.clone()]);
-      alignGrip(m, s.gripEdge, grip);
+      const step=md==='hang'&&s.shimmy?Math.sin(s.gripTravel*10)*.09:0;
+      alignGrip(m,s.gripEdge,grip,false,null,0,step);
     }
   }
   if((m.style || villains.includes(m.kind)) && !s.air && !s.carried && (md==='free'||md==='dash')){
@@ -537,14 +565,14 @@ export function holdMeal(rig,point,amount,width){
   alignGrip(rig,point,amount,true,null,width);
 }
 
-function alignGrip(rig, edge, amount, pulling=false, gun=null,mealWidth=0) {
+function alignGrip(rig, edge, amount, pulling=false, gun=null,mealWidth=0,step=0) {
   const yaw = rig.g.rotation.y;
   alongGrip.set(Math.cos(yaw), 0, -Math.sin(yaw));
   facingGrip.set(Math.sin(yaw), 0, Math.cos(yaw));
   for (const [shoulder, elbow, wrist, sign] of rig.gripArms) {
     if(gun)gun.localToWorld(wristTarget.set(0,sign>0?.017:0,sign>0?.127:0));
     else if(mealWidth)wristTarget.copy(edge).addScaledVector(alongGrip,sign*mealWidth).addScaledVector(facingGrip,-.068);
-    else wristTarget.copy(edge).addScaledVector(alongGrip, sign * .22).addScaledVector(facingGrip, -.097);
+    else wristTarget.copy(edge).addScaledVector(alongGrip, sign * (.22+step)).addScaledVector(facingGrip, -.097);
     if(!gun && !mealWidth)wristTarget.y -= .09;
     shoulder.getWorldPosition(shoulderPoint);
     elbow.getWorldPosition(elbowPoint);

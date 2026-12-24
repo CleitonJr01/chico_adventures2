@@ -1,3 +1,5 @@
+import {citizenRoutes,routineAt} from './citizen-routes';
+import {destinations} from './venues';
 import * as THREE from 'three';
 import { clamp, lerpAngle } from '../engine/math';
 import { seededRandom } from '../engine/random';
@@ -83,7 +85,7 @@ function cityFleet(tracks) {
       const desired = (index + .35 + (route % 4) * .1) / count * track.length;
       const start = ranges.find(({ to }) => desired <= to) ?? ranges.at(-1);
       const travel = start ? Math.max(start.from, desired > start.to ? start.to : desired) : desired;
-      const spec = track.arterial && route % 5 === 1 && index % 3 === 0 ? bus : ordinary[(route + index * 2) % ordinary.length];
+      const spec = (route+index*3)%11===3?{model:'truck',color:0xe6653d,size:[2.28,2.85,5.4],speed:4.75}:track.arterial && route % 5 === 1 && index % 3 === 0 ? bus : ordinary[(route + index * 2) % ordinary.length];
       return { spec, track, district: { count, crossings: [] }, index, travel, districtId: 'quadras', route };
     });
   });
@@ -115,7 +117,7 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
   const random = seededRandom(14127);
   const { box, create: createVehicle } = createVehicleWorkshop();
   const createFace = createCivilianFaces();
-  const patrols=[];
+  const patrols=[],smallVehicles=[];
   const mobility = cityPlan && makeCityMobility(cityPlan);
   const walkingSignals = new Set();
   const neighborhoods = [
@@ -318,6 +320,8 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
       if (!entry.enabled) continue;
       const { track, group, spec, heading: slope } = entry;
       let speed = spec.speed*(dayTime>=215&&dayTime<320?1.08:dayTime<40||dayTime>160&&dayTime<195?.84:1);
+      // A commuter flags down the next bus. Give it time to pull up and wait.
+      if(entry.stopUntil>time)speed=0;
       let travelLimit = Infinity;
       if (time - entry.struckAt < .45) speed *= .43;
       for (const other of track.entries) {
@@ -355,6 +359,12 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
         const gap=slope.dot(toward);
         if(gap>0 && gap<14 && Math.abs(slope.z*toward.x-slope.x*toward.z)<2.1)
           speed=Math.min(speed,Math.max(0,(gap-spec.size[2]/2-2.6)*1.7));
+      }
+      for(const small of smallVehicles){
+        toward.subVectors(small.position,group.position);
+        const gap=slope.dot(toward);
+        if(gap>0&&gap<12&&Math.abs(toward.y)<2&&Math.abs(slope.z*toward.x-slope.x*toward.z)<spec.size[0]/2+.65)
+          speed=Math.min(speed,Math.max(0,(gap-spec.size[2]/2-1.55)*1.7));
       }
       for(const parked of vehicles){
         if(!parked.claimed||parked.wreck||!parked.group.visible)continue;
@@ -397,6 +407,7 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
     }
   }
 
+  const riderOffset=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);
   const buses=vehicles.filter(v=>v.spec.model==='bus');
   const names=['Beto','Jana','Téo','Duda','Cida','Léo','Iara','Gil'];
   const rainGeo=new THREE.BufferGeometry();
@@ -411,42 +422,69 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
   scene.add(rain);rain.visible=false;
   const screen=new THREE.MeshBasicMaterial({color:0x8bfff1});
   const handset=new THREE.BoxGeometry(.14,.24,.06);
+  const routeTo=mobility&&citizenRoutes(mobility,cityPlan,destinations(cityPlan));
   let dayTime=0,fame=0,outfit=-1,danger=false,neighbor;
   const ornaments=[];
   scene.traverse(m=>{if(m.name.endsWith(' ornament')&&m.boundingSphere)ornaments.push(m);});
+  const curb=new THREE.Vector3(),segment=new THREE.Vector3();
   function schedule(body,i,p,near,dt){
     const hour=(dayTime+i%13)%360;
     const commuting=hour<42||hour>161&&hour<196;
     const role=hour<42?'Indo ao trabalho':hour<90?'No expediente':hour<115?'Almoçando':
       hour<162?'Passeando na praça':hour<196?'Voltando para casa':'Em casa';
-    body.role=role;
+    body.role=role;body.destination=null;
+    body.resting=false;
     if(body.bus){
       body.ride-=dt;
-      if(body.ride>0)return true;
+      if(body.ride>0&&body.bus.enabled)return true;
+      if(body.bus.enabled&&body.bus.speed>1&&body.ride> -2){
+        body.bus.stopUntil=time+1.8;
+        return true;
+      }
       const stop=body.bus.group.position;
       let best=Infinity;
       for(const path of mobility.sidewalks)for(let j=0;j<path.length;j++){
-        const d=path[j].distanceToSquared(stop);
-        if(d<best){best=d;body.points=path;body.next=(j+1)%path.length;p.copy(path[j]);}
+        const next=(j+1)%path.length;
+        segment.subVectors(path[next],path[j]);
+        const t=clamp(curb.subVectors(stop,path[j]).dot(segment)/Math.max(.01,segment.lengthSq()),0,1);
+        curb.copy(path[j]).addScaledVector(segment,t);
+        const d=curb.distanceToSquared(stop);
+        if(d<best){best=d;body.points=path;body.next=next;p.copy(curb);}
       }
-      body.bus=null;body.cooldown=time+50;
+      body.route=null;body.bus=null;body.cooldown=time+50;
     }
     if(body.panic>0)return false;
     if(body.loop && commuting && (body.cooldown||0)<time && i%3!==0){
-      const bus=buses.find(b=>b.enabled&&b.speed<3&&b.group.position.distanceToSquared(p)<25);
-      if(bus){body.bus=bus;body.ride=10;return true;}
-    }
-    if(body.loop && role==='Em casa' && i%4!==0&&!near)return true;
-    if(body.loop && !near&&!danger && (rain.visible||role==='Almoçando'||role==='No expediente'&&i%2)){
-      if((rain.visible?body.next===0:body.next%2===0) && p.distanceToSquared(body.points[body.next])<1){
-        body.phase='Talking';body.wait=.3;
-        if(rain.visible)body.role='Esperando a chuva passar';
+      for(const bus of buses){
+        if(!bus.enabled)continue;
+        const d=bus.group.position.distanceToSquared(p);
+        if(d>64)continue;
+        const ahead=toward.subVectors(p,bus.group.position).dot(bus.heading);
+        if(ahead< -1||ahead>6)continue;
+        if(!(bus.nextPickup>time)){
+          bus.stopUntil=time+2.6;bus.nextPickup=time+16;
+        }
+        if(bus.stopUntil>time&&bus.speed<1.2&&d<49){
+          body.bus=bus;body.ride=11;body.role='No ônibus';return true;
+        }
+        if(bus.stopUntil>time){body.wait=.22;body.role='Esperando o ônibus';return false;}
       }
     }
+    if(body.loop && !(danger&&p.distanceToSquared(player.pos)<81) && body.ordinal!==3){
+      const activity=routineAt(hour,rain.visible);
+      body.destination=routeTo(body,i,p,activity);
+      body.role=({cover:'Procurando abrigo',home:'Voltando para casa',work:'Indo ao trabalho',
+        lunch:'Indo almoçar',square:'Indo à praça'})[activity];
+      if(body.route.length===1&&body.destination.distanceToSquared(p)<.81){
+        if(activity==='home'&&hour>=196)return true;
+        body.resting=true;body.wait=.25;body.phase='Talking';
+        body.role=({home:'Em casa',cover:'Esperando a chuva passar',lunch:'Almoçando',work:'No expediente',square:'Na praça'})[activity];
+      }
+    }else body.route=null;
     return false;
   }
 
-  function pedestriansStep(dt, density, observer) {
+  function pedestriansStep(frameDt, density, observer) {
     neighbor=null;
     for(const mesh of ornaments)mesh.visible=mesh.boundingSphere.center.distanceToSquared(observer)<135**2;
     rain.position.set(observer.x,observer.y-5-time*11%4,observer.z);
@@ -456,18 +494,27 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
       if(body.reaction)continue;
       const distance = p.distanceToSquared(observer);
       const allowed = mobility ? densityRank(i) < density : body.ordinal < Math.round(density * body.total);
+      // Distant walkers keep their timetable at a lower simulation frequency.
+      if(distance>78**2&&body.loop&&!body.crossingStarted&&!body.panic){
+        body.elapsed=(body.elapsed||0)+frameDt;
+        if((updates+i)%5!==0){rig.g.visible=false;continue;}
+      }
+      const dt=Math.max(0,body.elapsed||frameDt);body.elapsed=0;
       const nearby=p.distanceToSquared(player.pos);
-      const away=mobility && allowed && (distance<78**2 || body.bus) && schedule(body,i,p,nearby<25,dt);
+      const away=mobility && allowed && (body.loop || distance<78**2 || body.bus) && schedule(body,i,p,nearby<25,dt);
       const points=body.points;
       rig.g.visible = allowed && !away && distance < 72 ** 2;
-      if (!rig.g.visible && !body.crossingStarted) continue;
+      if (!rig.g.visible && !body.crossingStarted && (!allowed||away||!body.destination)) continue;
       body.wait -= dt;
       const close = player.pos.y < 1.5 && p.distanceToSquared(player.pos) < 1.85 ** 2;
       const scared=body.panic>0 || ((danger||player.st==='atk')&&nearby<81&&!body.crossingStarted);
-      const filming=!scared&&!body.crossingStarted&&nearby<60&&(player.parkourTime>0||fame>=100&&i%5===0);
+      const filming=!scared&&!body.crossingStarted&&nearby<60&&(player.parkourTime>0||player.tricks?.active||player.st==='swing'||fame>=100&&i%5===0);
       if(filming&&!body.phone){
         body.phone=new THREE.Mesh(handset,screen);
-        rig.g.add(body.phone);body.phone.position.set(-.22,.86,.36);
+        rig.hdR.add(body.phone);body.phone.position.set(0,-.035,.035);
+        body.phone.rotation.x=1.5;
+        const back=new THREE.Mesh(new THREE.BoxGeometry(.151,.254,.049),new THREE.MeshStandardMaterial({color:0x231c36}));
+        back.position.z=.024;body.phone.add(back);
       }
       if(body.phone)body.phone.visible=filming;
       if(scared){
@@ -485,10 +532,11 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
           line:filming?'Peguei o salto no celular! Vai pro canal?':outfit>=0?'Uniforme novo, Chico? Bom turno!':
             fame>20?'Eu te sigo no ChicoTube!':rain.visible?'Vou esperar a chuva passar.':'O ônibus leva você aos lugares que já visitou. Abre o Lagosta Maps!'};
       }
-      const p2 = points[body.next];
+      const p2 = (!scared&&body.destination)||points[body.next];
       toward.subVectors(p2, p);
       const gap = toward.length();
       if (gap < 0.34) {
+        if(body.resting)body.wait=.25;
         body.crossingStarted = false;
         if (!body.loop && (body.next === 0 || body.next === points.length - 1)) {
           body.dir *= -1;
@@ -526,7 +574,16 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
           const blockedByChico=!player.driving && Math.abs(candidate.y-player.pos.y)<1.45 &&
             Math.hypot(candidate.x-player.pos.x,candidate.z-player.pos.z)<player.r+rig.g.scale.x*.18+.04 &&
             candidate.distanceToSquared(player.pos)<nearby;
-          if (blockedByChico || !physics.unobstructed(p, candidate, 0.6)) {
+          let blocked=!physics.unobstructed(p,candidate,.6);
+          if(body.destination&&!scared&&!blockedByChico&&blocked){
+            // Sidestep street furniture, then rejoin the pavement.
+            const side=i%2?1:-1;
+            candidate.copy(p);candidate.x+=side*toward.z*speed*dt;candidate.z-=side*toward.x*speed*dt;
+            blocked=!physics.unobstructed(p,candidate,.6);
+            body.blocked=(body.blocked||0)+dt;
+            if(body.blocked>1.4){body.route=null;body.blocked=0;}
+          }
+          if (blockedByChico || blocked) {
             if (!body.crossingStarted) {
               body.next = body.loop ? (body.next - body.dir + points.length) % points.length
                 : clamp(body.next - body.dir, 0, points.length - 1);
@@ -562,14 +619,30 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
           { spd: body.speed, mode: 'free', air: false, vy: 0 },
           distance < 34 ** 2 ? dt : dt * 3,
         );
-        if(filming)rig.sR.rotation.x=-1.48;
+        if(filming){rig.sR.rotation.x=-1.62;rig.eR.rotation.x=-.68;}
+        else if(body.resting&&body.activity==='lunch'){
+          const bite=Math.max(0,Math.sin(time*2+i));
+          rig.sR.rotation.x=-.8-bite*.56;rig.eR.rotation.x=-1.2-bite*.68;
+        }else if(body.resting&&body.activity==='work'){
+          rig.sL.rotation.x=-.88+.19*Math.sin(time*4+i);
+          rig.sR.rotation.x=-.91-.19*Math.sin(time*4+i);
+        }else if(body.resting){
+          const friend=districtsById.get(body.district).find(o=>o!==body&&o.rig.g.visible&&o.resting&&p.distanceToSquared(o.rig.g.position)<10);
+          if(friend){
+            const q=friend.rig.g.position;
+            rig.g.rotation.y=lerpAngle(rig.g.rotation.y,Math.atan2(q.x-p.x,q.z-p.z),1-Math.exp(-6*dt));
+            rig.sR.rotation.x=-.65-.45*Math.sin(time*4+i);
+            rig.head.rotation.x=.13*Math.sin(time*4+i);
+            body.role='Conversando';
+          }
+        }
         else if (body.phase === 'Talking') rig.sR.rotation.x = -0.25 - Math.sin(time * 3.4 + i) * 0.22;
       }
     }
   }
 
   return {
-    vehicles,walkers,
+    vehicles,walkers,smallVehicles,
     createPatrol(spec){
       const group=createVehicle(spec);
       group.name='capangas';
@@ -586,7 +659,7 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
     resetWalkers(){
       for(const body of walkers){
         if(body.reaction)body.rig.g.position.copy(body.reaction.origin);
-        resetWalker(body);
+        body.bus=body.route=body.destination=null;body.elapsed=body.cooldown=0;resetWalker(body);
       }
     },
     runOver(body,speed){
@@ -632,7 +705,26 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
       for(const body of walkers)if(body.reaction || body.panic>0)advanceWalker(body,dt,player,physics);
       time += dt;
       const density = clamp(settings.population ?? 1, 0, 1);
+      // Keep a moving support in local space through a bend.
+      let support;
+      if(player.grounded&&!player.driving&&!player.mounted){
+        support=vehicles.find(v=>{
+          if(!v.enabled||!v.group.visible)return false;
+          const [w,h,d]=v.spec.size;
+          riderOffset.subVectors(player.pos,v.group.position);
+          if(Math.abs(riderOffset.y-h)>.13)return false;
+          riderOffset.applyAxisAngle(up,-v.group.rotation.y);
+          return Math.abs(riderOffset.x)<w/2+.12&&Math.abs(riderOffset.z)<d/2+.12;
+        });
+      }
       traffic(dt, density, observer, true);
+      if(support?.enabled){
+        const g=support.group;
+        riderOffset.applyAxisAngle(up,g.rotation.y).add(g.position);
+        if(riderOffset.distanceToSquared(player.pos)<.5){
+          player.pos.copy(riderOffset);player.parkourTime=.65;
+        }
+      }
     },
     update(dt, observer, playing) {
       if (!playing) {

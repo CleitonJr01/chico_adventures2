@@ -127,6 +127,7 @@ export function createPlayerController({
   style,
   onDefeat,
   onEnemyDown,
+  onContact,
   onCityStrike,
   rails = [],
   climbs = [],
@@ -301,19 +302,21 @@ export function createPlayerController({
       const finish =
         !air &&
         !target?.boss &&
-        target?.vulnerable > 0 &&
+        (target?.vulnerable > 0 || (target?.hp<=20&&!target.guard&&target.stun>0)) &&
         target.hp <= 34 &&
         P.pos.distanceTo(target.pos) < 3;
       const branch = !air && P.st === 'atk' && P.list === 'G' && P.step >= 1;
       a = air ? SL : input.charged ? chargedAttack : finish ? finisherAttack : branch ? breakerAttack : LA;
       P.step = 0;
       P.list = air ? 'S' : 'U';
+      if(branch && P.techniques>=1 && !finish && !input.charged)
+        a={...breakerAttack,id:'furacao',spin:true,dmg:27,kb:16,lift:7,range:3.3,endsChain:true};
     } else if (sweep) {
       a = slideKickAttack;
       P.step = 0;
       P.list = 'G';
     } else if (opening === 'parkour') {
-      a = railAttack;
+      a = P.techniques>=2?{...railAttack,id:'cometa',range:3.7,lift:9,dmg:31,spin:true}:railAttack;
       P.step = 2;
       P.list = 'A';
     } else if (opening === 'rush' && !air) {
@@ -419,6 +422,8 @@ export function createPlayerController({
     }
     const dir = inputDir() || facing.clone().negate();
     P.st = 'dodge';
+    P.evadeFrom??=new V3();
+    P.evadeFrom.copy(P.pos).y+=.83;
     P.t = 0;
     P.dd.copy(dir);
     P.yaw = Math.atan2(facing.x, facing.z);
@@ -503,13 +508,15 @@ export function createPlayerController({
   }
   function mantleFromWall(platform, normal) {
     const ledge = ledgePoints(platform, normal, P.pos, P.r);
-    return ledge && startMantle(ledge.top, ledge.outward, false, ledge.edge);
+    if(!ledge)return false;
+    if(controls.held('interact')&&grabLedge(ledge,platform,true))return true;
+    return startMantle(ledge.top,ledge.outward,false,ledge.edge);
   }
-  function grabLedge(points) {
+  function grabLedge(points,platform,manual=false) {
     const { edge, outward, hang, top } = points;
-    if (edge.y < 1.35 || Math.abs(hang.y - P.pos.y) > .23 || P.vel.y > -1 || P.vel.y < move.ledge.maxFall ||
+    if (edge.y < 1.35 || Math.abs(hang.y - P.pos.y) > .23 || (!manual&&P.vel.y > -1) || P.vel.y < move.ledge.maxFall ||
       !clearTraversal(P.pos, hang)) return false;
-    P.grip = { edge, at: hang, normal: outward, top, speed: Math.hypot(P.vel.x, P.vel.z) };
+    P.grip = { platform, edge, at: hang, normal: outward, top, speed: Math.hypot(P.vel.x, P.vel.z) };
     P.st = 'hang';
     P.t = P.coy = 0;
     P.vel.set(0, 0, 0);
@@ -592,6 +599,10 @@ export function createPlayerController({
     const shielded = e.boss && e.vulnerable <= 0;
     const aerialBonus = attack.air || attack.slam ? (P.arenaUpgrades?.aerialDamage ?? 1) : 1;
     let damage = attack.dmg * (counter ? 1.8 : 1) * (P.arenaUpgrades?.damage ?? 1) * aerialBonus;
+    if(P.club>0 && attack.id!=='dupla'){
+      damage+=8;
+      if(!--P.club)hud.message('A ripa quebrou');
+    }
     if (guard) {
       e.posture -= (attack.posture ?? 10) * (counter ? 1.6 : 1);
       if (e.posture > 0) {
@@ -622,6 +633,7 @@ export function createPlayerController({
     const armored = e.boss || e.poise > 0 || (e.pattern && e.guard && e.vulnerable <= 0);
     e.m.sq = armored ? 0.9 : 0.73;
     e.hp -= damage;
+    if(e.hp>0&&attack.id!=="dupla")onContact?.(e);
     e.firstHit ??= 0;
     e.flash = 0.13;
     if (!armored) {
@@ -643,6 +655,11 @@ export function createPlayerController({
       e.yaw = Math.atan2(-dir.x, -dir.z);
     }
 
+    if(attack.finish && e.hp<=0){
+      e.vel.y=13;e.vel.x=dir.x*16;e.vel.z=dir.z*16;
+      fx.pixel?.('star',e.pos.x,e.pos.y+1.5,e.pos.z,14,6,e.vel);
+      hud.message('K.O. • ATÉ A LUA!');
+    }
     const big = damage >= 14 || attack.finish;
     const stop = attack.hitstop ?? (big ? 0.08 : 0.045);
     feedback.freeze = Math.max(feedback.freeze, shielded ? Math.min(0.025, stop) : stop);
@@ -742,6 +759,7 @@ export function createPlayerController({
       }
     }
     P.parkourTime -= dt;
+    P.throwTime=Math.max(0,(P.throwTime||0)-dt);
     P.boostTime = Math.max(0, P.boostTime - dt);
     P.fieldBoost = Math.max(0, P.fieldBoost - dt);
     P.fieldShield = Math.max(0, P.fieldShield - dt);
@@ -811,15 +829,16 @@ export function createPlayerController({
       ) {
         /* Keep the approach speed for the vault exit. */
       } else if (!P.grounded && ledge && has && id.dot(wk) < -0.28 && P.wcool <= 0 &&
-        (P.vel.y >= 0 || P.jbuf > 0
+        (controls.held('interact')&&grabLedge(ledge,wb,true) || (P.vel.y >= 0 || P.jbuf > 0
           ? startMantle(ledge.top, ledge.outward, false, ledge.edge)
-          : grabLedge(ledge))) {
+          : grabLedge(ledge,wb)))) {
         /* The facing and trajectory choose a mantle or a ledge catch. */
       } else if (!P.grounded && wk && wb.h > P.pos.y + 1.3 && P.wcool <= 0 &&
         P.jbuf > 0 && (P.wk || id.dot(wk) < -.24)) {
         wallKick(wk, contactDirection.set(-wk.z, 0, wk.x));
         audio.play('wallJump');
       } else if (!P.grounded && wk && wb.h > P.pos.y + 1.4 && P.wcool <= 0 && has && id.dot(wk) < -0.22) {
+        P.verticalWall=id.dot(wk)<-.91;
         P.st = 'wall';
         P.parkourTime = 1.5;
         P.t = 0;
@@ -831,10 +850,22 @@ export function createPlayerController({
       } else act();
     } else if (P.st === 'hang') {
       const { at, normal, top, speed, edge } = P.grip;
+      const tangent=contactDirection.set(-normal.z,0,normal.x);
+      const shimmy=id?id.dot(tangent):0;
+      P.grip.shift=0;
+      if(Math.abs(shimmy)>.35&&P.grip.platform){
+        const next=ledgePoints(P.grip.platform,normal,stance.copy(at).addScaledVector(tangent,shimmy*dt*3),P.r);
+        if(next&&clearTraversal(P.pos,next.hang)){
+          P.grip.shift=shimmy;
+          P.grip.travel=(P.grip.travel||0)+at.distanceTo(next.hang);
+          at.copy(next.hang);edge.copy(next.edge);top.copy(next.top);
+          P.t=Math.min(P.t,.8);
+        }
+      }
       travelTarget.copy(P.pos).lerp(at, 1 - Math.exp(-move.ledge.attachSpeed * dt));
       const attached = clearTraversal(P.pos, travelTarget);
       if (attached) P.pos.copy(travelTarget);
-      const flow = P.freestyle && P.jumpHeld && id && id.dot(normal)<-.65 && P.t>.09;
+      const flow = P.freestyle && !controls.held('interact') && P.jumpHeld && id && id.dot(normal)<-.65 && P.t>.09;
       if (attached && (P.jbuf > 0 || flow) && startMantle(top, normal, false, edge)) {
         P.traverseSpeed = speed * .8;
       } else if (!attached || P.slideBuffer > 0 || P.t > move.ledge.duration || (id && id.dot(normal) > .65)) {
@@ -1031,10 +1062,12 @@ export function createPlayerController({
         tg = new V3(-n.z, 0, n.x);
       if (id && Math.abs(id.dot(tg)) > 0.2) P.wd = Math.sign(id.dot(tg));
       if (!P.wd) P.wd = 1;
+      P.verticalWall=!!id&&id.dot(n)<-.91;
+      const along=P.verticalWall?0:P.wd*P.wallSpeed;
       P.vel.set(
-        tg.x * P.wd * P.wallSpeed - n.x * 3.3,
-        Math.max(-4.5, 7.3 - P.t * 11.2),
-        tg.z * P.wd * P.wallSpeed - n.z * 3.3,
+        tg.x * along - n.x * 3.3,
+        P.verticalWall?Math.max(0,13-P.t*12):Math.max(-4.5,7.3-P.t*11.2),
+        tg.z * along - n.z * 3.3,
       );
       gs = 0;
       P.wsp = (P.wsp || 0) - dt;
@@ -1042,7 +1075,7 @@ export function createPlayerController({
         P.wsp = 0.06;
         fx.dust(P.pos.x - n.x * 0.45, P.pos.y + 0.4, P.pos.z - n.z * 0.45, 2, 1.4, 1.1);
       }
-      P.yaw = Math.atan2(tg.x * P.wd, tg.z * P.wd);
+      P.yaw = P.verticalWall?Math.atan2(-n.x,-n.z):Math.atan2(tg.x * P.wd, tg.z * P.wd);
       P.wsd = Math.sign(-(n.x * Math.cos(P.yaw) - n.z * Math.sin(P.yaw))) || 1;
       const surface = P.wn ? { normal: P.wn } : physics.wallAt?.(P.pos, contactDirection.copy(n).negate(), P.r + .45);
       if (surface) {
@@ -1059,7 +1092,10 @@ export function createPlayerController({
       } else if (P.wallContact <= 0) {
         P.st = 'free';
         if (P.vel.y > 0) P.vel.y = 7;
-      } else if (P.t > move.wall.duration || !id || P.grounded) P.st = 'free';
+      } else if (P.t > move.wall.duration || !id || P.grounded) {
+        if(P.verticalWall&&P.t>move.wall.duration)P.wcool=.5;
+        P.st='free';
+      }
     } else if (P.st === 'mantle' || P.st === 'vault') {
       const vault = P.st === 'vault';
       const traverse = vault ? move.vault : move.mantle;
@@ -1171,7 +1207,7 @@ export function createPlayerController({
     const turn = dy / Math.max(rdt, 0.001);
     const ln = P.st === 'free' && P.grounded ? clamp(-turn * 0.05, -0.4, 0.4) * Math.min(1, spd / 7) : 0;
     m.ln = (m.ln || 0) + (ln - (m.ln || 0)) * Math.min(1, 10 * rdt);
-    if (playing && P.grounded && P.st === 'free' && spd > 9) {
+    if (playing && !P.mounted && !P.m.riding && P.grounded && P.st === 'free' && spd > 9) {
       m.dt = (m.dt || 0) - rdt;
       if (m.dt <= 0) {
         m.dt = 0.1;
@@ -1202,7 +1238,8 @@ export function createPlayerController({
         landing: P.landing,
         slideLean: P.slideLean,
         cable: P.rail?.track.cable,
-        climbRate: P.climbRate,
+        shimmy:P.grip?.shift,gripTravel:P.grip?.travel,vault:P.st==='vault',
+        verticalWall:P.verticalWall,climbRate: P.climbRate,
         gripEdge: phone ? null : P.st === 'hang' ? P.grip?.edge :
           P.st === 'mantle' || P.st === 'vault' ? P.mantleEdge : null,
         groundForward: P.grounded && !phone ? -(
@@ -1221,11 +1258,18 @@ export function createPlayerController({
           ? P.t >= at.hs - 0.04 && P.t <= at.he + 0.16
           : P.st === 'dash' || (P.st === 'free' && spd > 22)),
         tw: 1,
-        spin: at===chargedAttack ? chargedSpin(P.t) :
+        spin: P.tricks.active?.kind==='cross'?P.tricks.active.side*2*Math.PI*es(P.tricks.active.elapsed/trickPoses.cross.duration):
+          at===chargedAttack ? chargedSpin(P.t) :
           at && at.spin ? clamp((P.t - at.hs) / 0.3, 0, 1) * Math.PI * 2 : 0,
       },
       rdt,
     );
+    if(P.throwTime>0){
+      const pull=Math.sin(Math.PI*P.throwTime/.45);
+      m.torso.rotation.y=1.1*pull;
+      m.sL.rotation.x=m.sR.rotation.x=-1.9*pull;
+
+    }
     m.mats.forEach((x) =>
       x.emissive.setHex(P.counter > 0 && P.st === 'free' ? 0x5a4a10 : P.inv > 0 ? 0x9eeaff : 0xffeddf),
     );
@@ -1244,7 +1288,8 @@ export function createPlayerController({
       audio.play('land', clamp((-_pvy - 5) / 22, 0, 1));
       _stepT = .15; // The landing already includes the first footfall.
     }
-    if (P.grounded && P.st === 'free' && spd > 2) {
+    const onFoot=!P.driving&&!P.m.rideMotion&&!P.swimming;
+    if (onFoot && P.grounded && P.st === 'free' && spd > 2) {
       _stepT -= rdt;
       if (_stepT <= 0) {
         _stepT = clamp(0.46 - spd * 0.0155, 0.2, 0.4);
@@ -1346,7 +1391,7 @@ export function createPlayerController({
       hud.message('PLACA ABSORVEU O IMPACTO');
       return;
     }
-    if (P.arenaMode && !P.grounded) {
+    if (parkourTricks() && !P.grounded) {
       if (P.tricks.started.length && !P.tricks.cancelled) hud.message('MANOBRA INTERROMPIDA');
       P.tricks.active = null;
       P.tricks.cancelled = true;
@@ -1412,12 +1457,29 @@ export function createPlayerController({
 
   return {
     step: playerStep,
+    assistHit(e,from){
+      const dir=e.pos.clone().sub(from);dir.y=0;
+      hurt(e,{id:'dupla',dmg:18,lift:6,kb:12,posture:21,stun:.5,guardBreak:true},dir.normalize());
+    },
+    throwTarget(){
+      const e=P.lock;
+      if(!e||e.boss||e.hp<=0||P.throwTime>0||(P.st!=='free'&&!(P.st==='atk'&&P.attackContact))||!P.grounded||P.pos.distanceTo(e.pos)>2.45||
+        !(e.stun>0||e.vulnerable>0||P.counter>0)||!hasLineTo(e))return false;
+      const dir=e.pos.clone().sub(P.pos);dir.y=0;dir.normalize();
+      P.yaw=Math.atan2(dir.x,dir.z);
+      if(P.st==='atk')finishStrike(P.atk,P.t);
+      P.st='free';P.atk=null;P.throwTime=.45;
+      hurt(e,{id:'arremesso',dmg:15,posture:25,kb:19,stun:.75,lift:8,guardBreak:true},dir);
+      e.vel.copy(dir).multiplyScalar(19);e.vel.y=8;e.stun=.75;
+      audio.play('lunge');hud.message('ARREMESSO!');
+      return true;
+    },
     nearbyClimb,
     interactClimb,
     resetTricks,
-    draw(dt, alpha, playing, phone) {
+    draw(dt, alpha, playing, phone, transit=false) {
       animPlayer(dt, alpha, playing, phone);
-      if (playing) playMovementSounds(dt);
+      if (playing && !transit) playMovementSounds(dt);
     },
     takeHit,
     launch,
@@ -1488,6 +1550,7 @@ export function createPlayerController({
       if (P.st !== 'dodge' || P.t > move.dodge.evadeWindow) return false;
       if (P.dodgePerfect) return true;
       P.dodgePerfect = true;
+      feedback.slow=.36;
       P.counter = 1.4;
       openCounterWindow(P.offense);
       style?.award('perfect-dodge', 55);
@@ -1507,7 +1570,7 @@ export function createPlayerController({
       }
       if (action !== 'jump') return;
       P.jumpHeld = false;
-      if (P.vel.y > 2 && P.st === 'free') P.vel.y *= move.jump.cut;
+      if (P.vel.y > 2 && P.st === 'free' && P.boostTime<=0) P.vel.y *= move.jump.cut;
     },
     clear() {
       P.jbuf = P.dbuf = P.ebuf = P.rollBuffer = P.slideBuffer = 0;

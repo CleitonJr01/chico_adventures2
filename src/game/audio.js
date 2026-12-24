@@ -141,8 +141,8 @@ export function createAudio() {
     play,
     setVol,
     setMus,
-    engine(speed) {
-      effects?.engine(speed);
+    engine(speed,kind,braking) {
+      effects?.engine(speed,kind,braking);
     },
     wind(speed) {
       effects?.wind(speed);

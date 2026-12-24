@@ -136,3 +136,45 @@ test('radio excludes both score and stingers, never mutes effects, and stays sil
   game.focusMusic(false);
   assert.ok(!audible(menu) && !audible(cue));
 });
+
+test('transportes têm faixas próprias, com margens para repetição e freio separado',()=>{
+  assert.deepEqual(stream('cart'),{frames:144000,channels:1});
+  const {frames,channels}=stream('vehicles');
+  assert.equal(channels,1);
+  const clips=JSON.parse(readFileSync(new URL('vehicles.json',root)));
+  assert.deepEqual(Object.keys(clips).sort(),['bike','boat','brake','bus','cart','metro','moto','patins','skate','truck']);
+  let end=0;
+  for(const [start,length] of Object.values(clips)){
+    assert.ok(start>=end+2400);
+    assert.equal(length,144000);
+    end=start+length+2400;
+  }
+  assert.equal(end,frames);
+});
+
+test('rodinhas acompanham a velocidade e silenciam ao parar ou desmontar',async t=>{
+  const {createServer}=await import('vite');
+  const vite=await createServer({configFile:false,server:{middlewareMode:true,hmr:false,ws:false,watch:null}});
+  t.after(()=>vite.close());
+  const {createSoundEffects}=await vite.ssrLoadModule('/src/game/sound-effects.js');
+  const tracks=[];
+  const param=()=>({value:0,setTargetAtTime(v){this.value=v;}});
+  const node=()=>({connect(next){this.next=next;return next;},gain:param(),playbackRate:param(),
+    start(){if(this.loopEnd)tracks.push(this);},stop(){this.stopped=true;}});
+  t.mock.method(globalThis,'fetch',async url=>({ok:true,arrayBuffer:async()=>({url,duration:3})}));
+  const fx=createSoundEffects({currentTime:0,createBufferSource:node,createGain:node,decodeAudioData:b=>b},{});
+  await new Promise(resolve=>setImmediate(resolve));
+  for(const kind of ['Patins','Bicicleta','Skate','Carrinho']){
+    const n=tracks.length;
+    fx.engine(0,kind);assert.equal(tracks.length,n);
+    fx.engine(3,kind);
+    const voice=tracks.at(-1),pitch=voice.playbackRate.value;
+    assert.ok(voice.buffer.url.includes(kind==='Carrinho'?'cart.ogg':'vehicles.ogg'));
+    fx.engine(8,kind);assert.equal(tracks.length,n+1);
+    assert.ok(voice.playbackRate.value>pitch);
+    fx.engine(6,kind,true);assert.equal(tracks.length,n+2);
+    fx.engine(0,kind);assert.ok(voice.stopped&&tracks.at(-1).stopped);
+  }
+  fx.engine(0,'Moto');assert.ok(tracks.at(-1).next.gain.value>0);
+  fx.engine(-1);assert.ok(tracks.every(s=>s.stopped));
+});

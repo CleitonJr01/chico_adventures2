@@ -2,6 +2,11 @@ import {MathUtils,Vector3} from 'three';
 import {animRig,reachForDriver} from './rig';
 
 const {smoothstep:e,lerp}=MathUtils;
+export function driverDoorZ({model,size}){
+  if(model==='bus'||model==='van')return size[2]*.352;
+  if(model==='truck')return size[2]*.337;
+  return model==='pickup'?.2:.05;
+}
 export const pullDuration=2.06;
 const release=.97, landing=1.40;
 const pulse=(t,a,b,c,d)=>e(t,a,b)*(1-e(t,c,d));
@@ -15,7 +20,7 @@ export function createCarEntry(driver,physics,fx,audio){
     const yaw=car.group.rotation.y;
     forward.set(Math.sin(yaw),0,Math.cos(yaw));
     out.set(sign*forward.z,0,-sign*forward.x);
-    sill.copy(car.group.position).addScaledVector(out,car.spec.size[0]/2);
+    sill.copy(car.group.position).addScaledVector(out,car.spec.size[0]/2).addScaledVector(forward,driverDoorZ(car.spec));
     seat.copy(sill).addScaledVector(out,-.36);
     // Prefer a long diagonal fall behind the door. Never throw through street furniture.
     for (const [away,back] of [[1.72,1.42],[1.03,1.85],[1.92,.76],[.77,1.27]]){

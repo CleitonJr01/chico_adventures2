@@ -1,3 +1,4 @@
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import * as THREE from 'three';
 
 export function createLobsterModels() {
@@ -26,10 +27,9 @@ export function createLobsterModels() {
     mesh.rotation.y=rotation;
     g.add(mesh);
   }
-  return () => {
-    const anchor = new THREE.Group();
+  function buildModel(){
     const model = new THREE.Group();
-    anchor.add(model);
+
     append(model,1,[0,.24,.08],[.236,.188,.29]);
     for(let i=0;i<4;i++) append(model,i%2,[0,.229-i*.017,-.13-i*.107],[.207-i*.021,.135-i*.017,.122]);
     for(const side of [-1,1]) {
@@ -47,6 +47,25 @@ export function createLobsterModels() {
       stick(model,3,[side*.06,.33,.247],[side*.19,.46,.41],.026);
       stick(model,3,[side*.19,.46,.41],[side*.276,.45,.524],.017);
     }
+    // All pieces move together. Bake one geometry per finish and share
+    // those buffers across pickups, keeping the animated ring separate.
+    const merged=new THREE.Group();
+    for(const material of colors){
+      const pieces=model.children.filter(m=>m.material===material).map(m=>{
+        m.updateMatrix();
+        const geometry=m.geometry.index?m.geometry.toNonIndexed():m.geometry.clone();
+        return geometry.applyMatrix4(m.matrix);
+      });
+      merged.add(new THREE.Mesh(mergeGeometries(pieces),material));
+      for(const piece of pieces)piece.dispose();
+    }
+    return merged;
+  }
+  const template=buildModel();
+  return ()=>{
+    const anchor=new THREE.Group();
+    const model=template.clone();
+    anchor.add(model);
     const ring=new THREE.Mesh(ringGeometry,ringMetal.clone());
     ring.position.y=.025;
     anchor.add(ring);

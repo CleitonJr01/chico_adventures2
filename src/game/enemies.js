@@ -277,6 +277,17 @@ export function createEnemies({
           break;
         }
       } else if (!expire) {
+        // A sidestep can clear the projectile before its hit test. Reward a
+        // shot crossing the old hurtbox only during the precise dodge window.
+        if(player.st==='dodge'&&player.evadeFrom&&!player.dodgePerfect){
+          const portion=clamp(steer.subVectors(player.evadeFrom,origin).dot(shot.velocity)/
+            (shot.velocity.lengthSq()*dt),0,1);
+          route.copy(origin).addScaledVector(shot.velocity,portion*dt);
+          if(route.distanceToSquared(player.evadeFrom)<.72**2&&evade()){
+            shot.alive=shot.mesh.visible=false;
+            continue;
+          }
+        }
         toPlayer.copy(player.pos).y += 0.83;
         const fraction = clamp(
           steer.subVectors(toPlayer, origin).dot(shot.velocity) / (shot.velocity.lengthSq() * dt),

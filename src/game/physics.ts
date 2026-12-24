@@ -123,12 +123,19 @@ export function createPhysics(layout: ArenaLayout) {
   function chassis(width: number, height: number, length: number, ownHandle?: number) {
     const own = ownHandle === undefined ? undefined : world.getCollider(ownHandle);
     const hull = new RAPIER.Cuboid(width/2, (height-.23)/2, length/2);
-    return (at: Vector3, yaw: number, separatingFrom?: number) => {
+    const probe = (at: Vector3, yaw: number, separatingFrom?: number) => {
       origin.copy(at).y += (height+.23)/2;
       const rotation={x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)};
       return world.intersectionWithShape(origin, rotation, hull, solidOnly, characterGroups, own,
         undefined, separatingFrom === undefined ? undefined : collider => collider.handle !== separatingFrom)?.handle;
     };
+    // Only light vehicles need the contact plane for sliding and pivoting.
+    probe.contact = (handle:number, at:Vector3, yaw:number) => {
+      origin.copy(at).y += (height+.23)/2;
+      return world.getCollider(handle)?.contactShape(hull,origin,
+        {x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)},0);
+    };
+    return probe;
   }
 
   let hero: ActorBody | undefined;
@@ -297,11 +304,11 @@ export function createPhysics(layout: ArenaLayout) {
     return hit ? pads.get(hit.handle) : undefined;
   }
 
-  function cast(from: Vector3, to: Vector3, height = 0) {
+  function cast(from: Vector3, to: Vector3, height = 0, ignore?: number) {
     origin.copy(from);
     origin.y += height;
     delta.subVectors(to, from);
-    return world.castRay(ray, 1, true, solidOnly, characterGroups);
+    return world.castRay(ray, 1, true, solidOnly, characterGroups, ignore===undefined?undefined:world.getCollider(ignore));
   }
 
   function groundSurface(position: Vector3) {
@@ -319,9 +326,9 @@ export function createPhysics(layout: ArenaLayout) {
     return hit ? origin.y-hit.timeOfImpact : position.y;
   }
 
-  function freeToStand(position: Vector3) {
+  function freeToStand(position: Vector3, ignore?: number) {
     origin.copy(position).y += .88;
-    return !world.intersectionWithShape(origin, UPRIGHT, standingProbe, solidOnly, characterGroups);
+    return !world.intersectionWithShape(origin, UPRIGHT, standingProbe, solidOnly, characterGroups, ignore===undefined?undefined:world.getCollider(ignore));
   }
 
   function traversalClear(body: ActorBody, from: Vector3, to: Vector3) {
@@ -355,8 +362,13 @@ export function createPhysics(layout: ArenaLayout) {
     groundSurface,
     freeToStand, floorAt,
     traversalClear,
+    ridePathClear(body: ActorBody, from: Vector3, to: Vector3) {
+      const bounds=layout.cityPlan?.bounds;
+      if(!bounds||to.x<bounds.minX||to.x>bounds.maxX||to.z<bounds.minZ||to.z>bounds.maxZ)return false;
+      return traversalClear(body,from,to);
+    },
     wallAt,
-    unobstructed: (from: Vector3, to: Vector3, height = 0) => !cast(from, to, height),
+    unobstructed: (from: Vector3, to: Vector3, height = 0, ignore?: number) => !cast(from, to, height, ignore),
     step: () => world.step(),
     dispose() {
       world.free();

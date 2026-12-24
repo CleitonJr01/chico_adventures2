@@ -109,7 +109,7 @@ export function createCameraController({
       const side=Math.cos(axis-yawInput)<0?Math.PI:0;
       yawInput=lerpAngle(yawInput,axis+side,weight(5,dt));
       pitchInput=smooth(pitchInput,.16,5,dt);
-    } else if ((player.driving||player.m.riding) && !mouseOrbit && manualAge > .65) {
+    } else if ((player.driving||player.mounted||player.m.riding) && !mouseOrbit && manualAge > .65) {
       yawInput = lerpAngle(yawInput, player.yaw + Math.PI, weight(5, dt));
       pitchInput = smooth(pitchInput, .29, 5, dt);
     } else if (lock && !mouseOrbit) {

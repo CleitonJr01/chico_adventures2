@@ -26,7 +26,12 @@ vec3 sampleColor(vec2 uv) {
 uniform sampler2D depthMap;
 uniform mat4 projection;
 uniform vec3 lightRay;
-uniform float rayPower, eyeHeight, wetness;
+uniform float sunlight, wetness;
+uniform bool traceEnabled;
+uniform vec3 horizon;
+uniform vec4 riverBounds;
+uniform mat4 cameraWorld;
+uniform bool fineTrace;
 uniform vec3 cameraUp;
 uniform bool nativeImage;
 
@@ -35,34 +40,65 @@ float eyeDepth(vec2 uv) {
   return projection[3][2] / (texture2D(depthMap,uv).r*2.-1.+projection[2][2]);
 }
 
-// March only on low, horizontal surfaces after rain. Fade off-frame hits.
-vec3 rainReflection(vec3 color, vec3 origin, vec2 focal) {
-  vec3 ray=reflect(normalize(origin),cameraUp);
-  if(dot(ray,cameraUp)<.02)return color;
+float border(vec2 uv){
+  vec2 margin=min(uv,1.-uv);
+  return min(margin.x,margin.y);
+}
+
+// Trace in view space. The sky supplies a low-contrast fallback for
+// off-screen rays. Only the river follows the animated surface normals.
+vec3 reflection(vec3 color,vec3 origin,vec3 normal,vec2 focal,bool water){
+  vec3 view=normalize(origin);
+  vec3 up=water?normalize(mix(cameraUp,normal,.52)):cameraUp;
+  vec3 ray=reflect(view,up);
+  float elevation=dot(ray,cameraUp);
+  if(elevation<=0.)return color;
+  float grazing=pow(1.-clamp(-dot(view,up),0.,1.),3.);
+  float gloss=water?.36+.27*grazing:wetness*(.31+.34*grazing);
+  float strength=gloss*smoothstep(0.,.09,elevation)*(1.-smoothstep(22.,42.,-origin.z));
+  vec3 sky=mix(color,horizon,water?.34:.25);
+  vec3 reflected=sky;
+  vec3 base=origin+cameraUp*(water?.075:.035);
+  float previous=0.;
+  bool inFront=false;
+  int count=fineTrace?18:11;
   for(int i=1;i<=18;i++){
-    float stepIndex=float(i);
-    vec3 p=origin+cameraUp*.045+ray*(.047*stepIndex*stepIndex);
+    if(i>count)break;
+    float u=float(i)/float(count);
+    float distanceAlong=.07+u*u*29.;
+    vec3 p=base+ray*distanceAlong;
     if(p.z>-.1)break;
-    vec2 uv=.5-.5*focal*p.xy/p.z;
-    vec2 edge=min(uv,1.-uv);
-    if(min(edge.x,edge.y)<0.)break;
-    float gap=-p.z-eyeDepth(uv);
-    if(gap>.018&&gap<.11*stepIndex){
-      // Refine the first crossing so reflected silhouettes do not split into bands.
-      float lo=.047*(stepIndex-1.)*(stepIndex-1.), hi=.047*stepIndex*stepIndex;
-      for(int j=0;j<4;j++){
-        float mid=(lo+hi)*.5;
-        vec3 q=origin+cameraUp*.045+ray*mid;
-        vec2 projected=.5-.5*focal*q.xy/q.z;
-        if(-q.z>eyeDepth(projected)){ hi=mid; uv=projected; }
-        else lo=mid;
-      }
-      float fade=smoothstep(0.,.09,min(edge.x,edge.y))*(1.-stepIndex/20.);
-      vec3 reflected=(sampleColor(uv)+sampleColor(uv+vec2(.001,.003))+sampleColor(uv-vec2(.001,.003)))/3.;
-      return mix(color,reflected,.43*wetness*fade);
+    vec2 q=.5-.5*focal*p.xy/p.z;
+    if(border(q)<=0.)break;
+    float gap=-p.z-eyeDepth(q);
+    if(gap<0.){
+      previous=distanceAlong;
+      inFront=true;
+      continue;
     }
+    // A foreground silhouette is not a surface crossing at the ray origin.
+    if(!inFront)continue;
+    float lo=previous,hi=distanceAlong;
+    for(int j=0;j<5;j++){
+      float mid=(lo+hi)*.5;
+      vec3 r=base+ray*mid;
+      vec2 coord=.5-.5*focal*r.xy/r.z;
+      float dz=-r.z-eyeDepth(coord);
+      if(dz>=0.){hi=mid;q=coord;gap=dz;}
+      else lo=mid;
+    }
+    float confidence=(1.-smoothstep(.08,.32+.015*hi,gap))*
+      smoothstep(.0,.075,border(q))*(1.-smoothstep(12.,29.,hi));
+    if(confidence>0.){
+      // Broaden distant reflections in texels, preserving the pixel grid.
+      vec2 blur=vec2(.55,1.15)*(1.+hi*.105)/res;
+      vec3 hit=sampleColor(q)*.5+.25*(sampleColor(q+blur)+sampleColor(q-blur));
+      reflected=mix(sky,hit,confidence);
+    }
+    break;
   }
-  return color;
+  float glint=pow(max(0.,dot(ray,lightRay)),water?90.:58.)*sunlight;
+  return mix(color,reflected,strength)+vec3(1.,.83,.54)*strength*glint*.52;
 }
 
 // Use the neighbour on the same surface at a silhouette.
@@ -75,46 +111,65 @@ vec3 slopeAt(vec2 uv, vec2 stepUV, vec2 focal, vec3 center) {
 
 vec3 traceLight(vec2 uv,vec3 color) {
   float z=eyeDepth(uv);
-
+  if(z>48.) return color;
   vec2 focal=vec2(projection[0][0],projection[1][1]);
   vec3 origin=vec3((uv*2.-1.)*z/focal,-z);
-  if(z>48.) return color;
   vec3 n=normalize(cross(slopeAt(uv,vec2(1./res.x,0.),focal,origin),
                          slopeAt(uv,vec2(0.,1./res.y),focal,origin)));
   if(!(n.z>=0.)) return color;
-  float height=eyeHeight+dot(origin,cameraUp);
-  if(wetness>0. && abs(height-.065)<.09 && dot(n,cameraUp)>.94)
-    color=rainReflection(color,origin,focal);
-  float bias=max(.012,z*.002);
+  vec3 world=(cameraWorld*vec4(origin,1.)).xyz;
+  float up=dot(n,cameraUp);
+  bool water=world.y>.055&&world.y<.266&&up>.89&&
+    all(lessThan(abs(world.xz-riverBounds.xy),riverBounds.zw));
+  if(water||(wetness>.001&&abs(world.y-.065)<.09&&up>.94))
+    color=reflection(color,origin,n,focal,water);
+
+  float bias=max(.012,z*.0018);
   vec3 start=origin+n*bias;
   float contact=0.;
-  if(dot(n,lightRay)>.045) {
-    for(int i=1;i<=12;i++) {
-      float t=float(i)/12.;
-      vec3 p=start+lightRay*(.035+t*t*1.65);
+  float facing=dot(n,lightRay);
+  if(facing>.04){
+    int count=fineTrace?11:7;
+    for(int i=1;i<=11;i++){
+      if(i>count)break;
+      float u=float(i)/float(count);
+      vec3 p=start+lightRay*(.025+u*u*2.15);
       if(p.z>-.1)break;
       vec2 q=.5-.5*focal*p.xy/p.z;
-      if(any(lessThan(q,vec2(0.)))||any(greaterThan(q,vec2(1.))))break;
+      if(border(q)<=0.)break;
       float dz=-p.z-eyeDepth(q);
-      if(dz>bias && dz<.09+.28*t){
-        contact=(1.-.6*t)*smoothstep(0.,.045,min(min(q.x,q.y),min(1.-q.x,1.-q.y)));
-        break;
+      float thickness=.085+.32*u;
+      if(dz>bias&&dz<thickness){
+        contact=max(contact,(1.-.72*u)*smoothstep(0.,.045,border(q))*
+          smoothstep(bias,bias*2.4,dz)*(1.-smoothstep(.55,1.,dz/thickness)));
+        if(contact>.3)break;
       }
     }
+    contact*=smoothstep(.04,.29,facing)*(.55+.45*sunlight);
   }
-  // Short horizon samples keep feet and wall junctions grounded.
+  // A fixed spiral avoids temporal noise. Use the same visible neighbours
+  // for cavity shading and a single, short-range diffuse colour bounce.
   float occlusion=0.;
+  vec3 bounce=vec3(0.);
   vec2 axis=vec2(.93,.36);
+  int taps=fineTrace?8:5;
   for(int i=0;i<8;i++){
-    vec2 q=(floor((uv+axis*focal*(.035+.019*float(i))/z)*res)+.5)/res;
-    if(any(lessThan(q,vec2(0.)))||any(greaterThan(q,vec2(1.)))) continue;
+    if(i>=taps)break;
+    float scale=(float(i)+.5)/float(taps);
+    vec2 q=(floor((uv+axis*focal*(.027+.255*scale*scale)/z)*res)+.5)/res;
+    axis=mat2(-.737,.676,-.676,-.737)*axis;
+    if(border(q)<=0.)continue;
     float dist=eyeDepth(q);
     vec3 delta=vec3((q*2.-1.)*dist/focal,-dist)-origin;
     float len=max(.001,length(delta));
-    occlusion+=max(0.,dot(n,delta)/len-.13)*(1.-smoothstep(.08,.58,len));
-    axis=mat2(-.737,.676,-.676,-.737)*axis;
+    float weight=max(0.,dot(n,delta)/len-.105)*(1.-smoothstep(.11,.78,len));
+    occlusion+=weight;
+    if(weight>.03&&fineTrace)bounce+=texture2D(t,q).rgb*weight;
   }
-  return color*(1.-(1.-smoothstep(22.,48.,z))*(.28*contact+.092*occlusion));
+  float nearFade=1.-smoothstep(22.,48.,z);
+  float shade=min(.48,.31*contact+1.02*occlusion/float(taps));
+  vec3 indirect=bounce/float(taps)*(.54+.34*(1.-sunlight));
+  return color*(1.-nearFade*shade)+nearFade*indirect*(1.-color);
 }
 
 vec3 antialias(vec2 uv,vec3 center) {
@@ -170,7 +225,7 @@ void main() {
   if(!nativeImage) uv=(floor(uv*res)+.5)/res;
   vec3 color = sampleColor(uv);
   if(nativeImage) color=antialias(uv,color);
-  if(rayPower>0.) color=mix(color,traceLight(uv,color),rayPower);
+  if(traceEnabled) color=traceLight(uv,color);
   if (tube) {
     float split = (.0004 + pow(length(uv - .5), 2.) * .003) * crt + kick * .006;
     color.r = sampleColor(uv + vec2(split, 0.)).r;

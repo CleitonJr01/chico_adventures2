@@ -1,5 +1,8 @@
+import cartUrl from '../assets/sound/cart.ogg?url';
 import bankUrl from '../assets/sound/effects.ogg?url';
 import engineUrl from '../assets/sound/motor.ogg?url';
+import roadUrl from '../assets/sound/vehicles.ogg?url';
+import regions from '../assets/sound/vehicles.json';
 import windUrl from '../assets/sound/wind.ogg?url';
 import clips from '../assets/sound/effects.json';
 import { clamp } from '../engine/math';
@@ -35,6 +38,19 @@ function select(name, data, volume) {
     default: return [names[name] ?? name];
   }
 }
+
+// Region, cruising speed, idle level, running level, low and high pitch.
+const roadMix={
+  Patins:['patins',12,0,.94,.65,1.72],
+  Skate:['skate',13,0,.93,.64,1.6],
+  Bicicleta:['bike',15,0,.82,.6,1.82],
+  Carrinho:['cart',10,0,.91,.74,1.07],
+  Moto:['moto',23,.35,.98,.76,2.72],
+  Barco:['boat',9,.24,.94,.8,1.54],
+  bus:['bus',15,.38,.91,.79,1.73],
+  truck:['truck',18,.42,1,.84,1.89],
+  metro:['metro',18,.11,1,.66,1.46],
+};
 
 export function createSoundEffects(ctx, output) {
   const last = new Map();
@@ -108,13 +124,56 @@ export function createSoundEffects(ctx, output) {
     };
   }
 
+  let roadBank,cartBank;
+  load(cartUrl).then(buffer=>{cartBank=buffer;}).catch(warn);
+  load(roadUrl).then(buffer=>{roadBank=buffer;}).catch(warn);
+  // One loop for the vehicle and a second, short-lived layer for braking.
+  // Create a source only when audible, and fade the old one on dismount.
+  function roadChannel(){
+    let voice;
+    return (id,level,rate)=>{
+      const buffer=id==='cart'?cartBank:roadBank;
+      const now=ctx.currentTime;
+      if(voice&&(voice.id!==id||!level)){
+        voice.gain.gain.setTargetAtTime(0,now,.021);
+        voice.source.stop(now+.13);
+        voice=null;
+      }
+      if(!level||!buffer)return;
+      if(!voice){
+        const [start,length]=id==='cart'?[0,buffer.duration*48000]:regions[id];
+        const source=ctx.createBufferSource(),gain=ctx.createGain();
+        source.buffer=buffer;source.loop=true;
+        source.loopStart=start/48000;
+        source.loopEnd=(start+length)/48000;
+        source.playbackRate.value=rate;
+        gain.gain.value=0;
+        source.connect(gain).connect(output);
+        source.onended=()=>{source.disconnect();gain.disconnect();};
+        source.start(now,source.loopStart);
+        voice={source,gain,id,rate};
+      }
+      if(voice.level!==level)voice.gain.gain.setTargetAtTime(level,now,.047);
+      if(voice.rate!==rate)voice.source.playbackRate.setTargetAtTime(rate,now,.073);
+      voice.level=level;voice.rate=rate;
+    };
+  }
+  const road=roadChannel(),brake=roadChannel();
   const motor = continuous(engineUrl, .09);
   const air = continuous(windUrl, .22);
   return {
     play,
-    engine(speed) {
-      const rpm = clamp(speed / 26, 0, 1);
-      motor(speed < 0 ? 0 : .36 + rpm * .55, .8 + 1.94 * rpm);
+    engine(speed,kind,braking=false) {
+      const mix=roadMix[kind];
+      const rpm=clamp(speed/(mix?.[1]??26),0,1);
+      motor(speed<0||mix?0:.36+rpm*.55,.8+1.94*rpm);
+      if(speed>=0&&mix){
+        const [id,,idle,top,low,high]=mix;
+        const motion=Math.sqrt(clamp((speed-.1)/(mix[1]-.1),0,1));
+        road(id,idle+(top-idle)*motion,low+(high-low)*rpm);
+      }else road(null,0,1);
+      const scrape=braking&&speed>.6&&kind!=='Barco'&&kind!=='metro';
+      brake('brake',scrape ? .57*Math.sqrt(rpm) : 0,.68+.83*rpm);
     },
     wind(speed) {
       const force = clamp((speed - 7) / 20, 0, 1);

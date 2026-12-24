@@ -46,6 +46,7 @@ export function createMission({layout,cast,controls,scene,camera,hud,audio,playe
   }
 
   return {
+    friend:npc,
     get destination(){return marker.visible ? markerPoint.toArray() : null;},
     guideTo(at, now) {
       marker.visible = beacon.visible = Boolean(at);
@@ -64,7 +65,7 @@ export function createMission({layout,cast,controls,scene,camera,hud,audio,playe
     },
     save() { return saveCityCheckpoint(cityPoint); },
     interact() {
-      if (!near()) return;
+      if (npc.joined||!near()) return;
       audio.play('nav');
       hud.dialog([
         {speaker:'Matos', role:'Amigo do Chico', portrait:matosPortrait,
@@ -82,6 +83,7 @@ export function createMission({layout,cast,controls,scene,camera,hud,audio,playe
       if (player.grounded && player.st === 'free') cityPoint = player.pos.toArray();
     },
     draw(now, playing, dt) {
+      if(npc.joined){hud.interact(null);this.guideTo(null);return;}
       const close=playing && near();
       if(close && !nearby)greeting=1.2;
       nearby=close;

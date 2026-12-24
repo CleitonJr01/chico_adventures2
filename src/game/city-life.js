@@ -1,3 +1,4 @@
+import {lines} from './metro';
 import * as T from 'three';
 import {districtAt,districts} from './neighborhoods';
 import {createInteriorActions} from './interior-actions';
@@ -11,7 +12,7 @@ import {makeMeal} from './interior-furniture';
 const services={
   mall:'Comprar decoração',market:'Comprar lanche • 3',gym:'Treinar impulso • 4',police:'Pegar recompensa',
   clinic:'Recuperar vida',pizza:'Pedir pizza • 5',cafe:'Almoçar • 4',lan:'Editar vídeo',
-  ruin:'Procurar tesouro',studio:'Iniciar vlog',friend:'Conversar',subway:'Viajar ao Centro • 2',
+  ruin:'Procurar tesouro',studio:'Iniciar vlog',friend:'Conversar',subway:'Consultar linhas',
   campus:'Curso de fotografia',tower:'Pegar maleta',farm:'Colher cacau',workshop:'Pegar moto',
   home:'Dormir até de manhã',
 };
@@ -25,6 +26,7 @@ export function createCityLife(ctx) {
   const pizza=makeMeal('pizza');
   pizza.visible=false;
   scene.add(pizza);
+  let trip;
   let pin,elapsed=0,timer=0,delivery=0;
   data.album??=[];
   const pinPoint=new T.Vector3();
@@ -78,7 +80,7 @@ export function createCityLife(ctx) {
   }
   function accept(i){
     if(dates.active||delivery||actions.busy)return 'Termine a atividade atual.';
-    if((player.driving&&!(i===3&&player.workTaxi))||player.swimming)return 'Volte a pé para começar um turno.';
+    if(player.mounted||(player.driving&&!(i===3&&player.workTaxi))||player.swimming)return 'Volte a pé para começar um turno.';
     if(work.active>=0)return 'Encerre o turno atual.';
     if(venues.current)venues.exit();
     if(i<2)return guide(careers[i][0],jobs.routes[i].start);
@@ -87,7 +89,7 @@ export function createCityLife(ctx) {
     return careers[i][1]+' • Siga a seta!';
   }
   function eat(){
-    if(delivery||actions.busy||work.active>=0||dates.active||venues.current||player.driving||player.swimming)
+    if(delivery||actions.busy||work.active>=0||dates.active||venues.current||player.mounted||player.driving||player.swimming)
       return 'Peça a pé na rua, fora de uma atividade.';
     delivery=6;
     return 'Pizza a caminho • pagamento na entrega';
@@ -117,10 +119,7 @@ export function createCityLife(ctx) {
     const kind=v.kind;
     const job={police:8,studio:11,campus:5,tower:9,workshop:2}[kind];
     if(job!=null)return accept(job);
-    if(kind==='subway'){
-      if(!wallet.spend(2,'Metrô'))return 'Saldo insuficiente.';
-      venues.exit([-11,.12,41.25]);return 'Estação Centro';
-    }
+    if(kind==='subway')return 'Escolha uma das três portas amarelas na plataforma.';
     if(kind==='mall'){
       const item=[0,1,2,3,4].find(i=>!data.items.includes(i));
       return item==null?'Coleção completa':profile.buy(item);
@@ -140,6 +139,15 @@ export function createCityLife(ctx) {
     const v=venues.current;
     if(v) {
 
+      if(v.kind==='subway'){
+        const line=lines.find((_,i)=>player.pos.x>.28&&Math.abs(player.pos.z+10+i*6)<2.1);
+        if(line)return ['metrô', 'Viajar até '+line.name+' • 2 fichas',()=>{
+          if(!player.grounded||player.st!=='free')return message('Pare na plataforma para embarcar');
+          if(!wallet.spend(2,'Metrô'))return message('Saldo insuficiente');
+          trip={line,t:0,z:-10-lines.indexOf(line)*6};player.vel.setScalar(0);controls.clear();player.yaw=Math.PI/2;
+          message('Próxima parada • '+line.name);
+        }];
+      }
       if(v.kind==='home' && player.pos.x>venues.bedX && Math.hypot(player.pos.x-venues.bedX-1.36,player.pos.z-.48)<1.63)
         return ['Cama',services.home,()=>begin(true)];
       if(venues.plate){
@@ -176,6 +184,8 @@ export function createCityLife(ctx) {
     }];
   }
   return {
+    get transit(){return !!trip;},
+    get trainSpeed(){return trip?18*T.MathUtils.smoothstep(trip.t,1.13,2.65):0;},
     dates,get delivery(){return Math.ceil(delivery);},
     cancelOrder(){delivery=0;return 'Pedido cancelado';},
     swapPhoto(i){
@@ -183,16 +193,16 @@ export function createCityLife(ctx) {
       Object.assign(data,data.album[i]);
       data.album[i]={photo,caption,shared};profile.save();return data.caption;
     },
-    actions,venues,profile,wallet,player,plan,work,guide,accept,eat,publish,capture,district,
+    actions,venues,profile,wallet,player,plan,controls,work,guide,accept,eat,publish,capture,district,
     get target(){return dates.target||work.target||pin?.at;},
     meet(name){
-      if(dates.active||delivery||actions.busy||work.active>=0)return 'Termine a atividade atual.';
-      if(venues.current||player.driving||player.swimming)return 'Vá para a rua a pé.';
+      if(player.mounted||dates.active||delivery||actions.busy||work.active>=0)return 'Termine a atividade atual.';
+      if(venues.current||player.mounted||player.driving||player.swimming)return 'Vá para a rua a pé.';
       pin=null;
       return dates.invite(name);
     },
     ride(v){
-      if(player.driving||player.swimming)return 'Volte a pé para embarcar.';
+      if(trip||actions.busy||!player.grounded||player.st!=='free'||player.mounted||player.driving||player.swimming)return 'Volte a pé para embarcar.';
       if(work.active>=0||dates.active||delivery)return 'Termine a atividade atual.';
       if(!wallet.spend(3,'Ônibus • '+v.name))return 'Saldo insuficiente.';
       venues.exit();
@@ -200,9 +210,9 @@ export function createCityLife(ctx) {
       clock.seconds+=8;
       return 'Desembarque • '+v.name;
     },
-    reset(){actions.reset();venues.exit();work.reset();dates.cancel();delivery=0;pin=null;},
+    reset(){trip=null;actions.reset();venues.exit();work.reset();dates.cancel();delivery=0;pin=null;},
     interact(){
-      if(actions.busy)return true;
+      if(trip||actions.busy)return true;
       if(dates.active)return dates.interact();
       if(work.interact())return true;
       const action=interaction();
@@ -210,6 +220,16 @@ export function createCityLife(ctx) {
       return Boolean(venues.current||work.driving);
     },
     step(dt){
+      if(trip){
+        trip.t+=dt;
+        player.vel.x=trip.t<.74?3.6:0;
+        venues.metro.update(trip.t);
+        if(trip.t>=2.65){
+          const {line}=trip;
+          trip=null;clock.seconds+=11;venues.exit(line.at);message('Estação '+line.name);
+        }
+        return;
+      }
       deliver(dt);dates.step(dt);
       actions.step(dt);
       work.step(dt);
@@ -225,6 +245,14 @@ export function createCityLife(ctx) {
     },
     draw(now,dt,visible){
       venues.update(dt,visible);
+      if(trip){
+        // Move the visual rig through the sliding doors. Keep the camera on the platform.
+        const g=player.m.g,u=T.MathUtils.smoothstep(trip.t,0,.76);
+        g.position.x=T.MathUtils.lerp(player.pos.x,3.72,u);
+        g.position.z=T.MathUtils.lerp(player.pos.z,trip.z,u)+venues.metro.group.position.z;
+        g.position.y+=.34*T.MathUtils.smoothstep(u,.31,.74);
+        g.rotation.y=Math.PI/2+Math.PI*T.MathUtils.smoothstep(trip.t,.74,1.12);
+      }
       actions.draw();
 
       work.draw(now,visible,dt);
@@ -233,8 +261,8 @@ export function createCityLife(ctx) {
       const v=venues.current;
       if(!v&&pin)mission.guideTo(pin.at,now);
       hud.objective({chapter:district(),title:delivery?'iFome • '+Math.ceil(delivery)+' s':v?.name||pin?.name||'Cidade Viva',count:null,progress:null,seconds:null,
-        hint:actions.busy?(actions.sleeping?'Descansando…':'Hora do lanche…'):v?(v.kind==='home'?'Durma na cama à esquerda • saída no tapete verde':v.kind==='mall'?'Lanches à esquerda • tecnologia à direita • móveis ao fundo':'Balcão ao fundo • saída no tapete verde'):pin?'Siga a seta • Esc para abrir o GPS':'Esc • Celular, empregos e moradia. Explore os anéis dourados.'});
-      if(actions.busy){hud.interact(null);return;}
+        hint:trip?'Em trânsito • '+trip.line.name:v?.kind==='subway'?'Escolha uma das três portas à direita':actions.busy?(actions.sleeping?'Descansando…':'Hora do lanche…'):v?(v.kind==='home'?'Durma na cama à esquerda • saída no tapete verde':v.kind==='mall'?'Lanches à esquerda • tecnologia à direita • móveis ao fundo':'Balcão ao fundo • saída no tapete verde'):pin?'Siga a seta • Esc para abrir o GPS':'Esc • Celular, empregos e moradia. Explore os anéis dourados.'});
+      if(trip||actions.busy){hud.interact(null);return;}
       const a=interaction();
       if(a)hud.interact(a[0],controls.code('interact'),a[1]);
     },

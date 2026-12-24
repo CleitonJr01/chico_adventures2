@@ -1,3 +1,4 @@
+import {cargoPaint,deliveryTruck} from './delivery-truck.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -136,10 +137,49 @@ export function createVehicleWorkshop() {
     parent.add(face);
   }
 
+  let cargoMaterial,truckWheel;
+  // One shared wheel mesh, with a bevel on the rubber and a recessed hub.
+  function makeTruckWheel(){
+    const pieces=[];
+    function cylinder(r,depth,x,color,y=0,z=0,segments=24){
+      const geo=new THREE.CylinderGeometry(r,r,depth,segments).toNonIndexed()
+        .rotateZ(Math.PI/2).translate(x,y,z);
+      const tint=new THREE.Color(color);
+      const colors=new Float32Array(geo.attributes.position.count*3);
+      for(let j=0;j<colors.length;j+=3)tint.toArray(colors,j);
+      geo.setAttribute('color',new THREE.BufferAttribute(colors,3));
+      pieces.push(geo);
+    }
+    cylinder(.435,.29,0,rubber);
+    cylinder(.407,.332,0,0x302b3e);
+    cylinder(.298,.34,0,ink);
+    cylinder(.269,.35,0,0xb3b8c2);
+    cylinder(.23,.356,0,0x697183);
+    cylinder(.13,.38,0,0xb8bdc5);
+    cylinder(.078,.396,0,ink);
+    for(let j=0;j<8;j++){
+      const a=j*Math.PI/4;
+      cylinder(.037,.008,.18,ink,.187*Math.cos(a),.187*Math.sin(a),8);
+      cylinder(.014,.014,.195,cream,.105*Math.cos(a),.105*Math.sin(a),6);
+    }
+    const wheel=mergeGeometries(pieces);
+    for(const piece of pieces)piece.dispose();
+    return new THREE.Mesh(wheel,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.64}));
+  }
+
   function addWheel(root, spec, side, forward, radius, wide) {
     const [w, , d] = spec.size;
     const hub = new THREE.Group();
     hub.position.set(side * w, radius, forward * d);
+    root.add(hub);
+    root.userData.wheels.push({ hub, radius });
+    if(spec.model==='truck'){
+      truckWheel??=makeTruckWheel();
+      const wheel=truckWheel.clone();
+      if(side<0)wheel.rotation.y=Math.PI;
+      hub.add(wheel);
+      return;
+    }
     const tire = new THREE.Mesh(wheelShape, material(rubber));
     tire.scale.set(wide, radius, radius);
     hub.add(tire);
@@ -149,8 +189,6 @@ export function createVehicleWorkshop() {
     const center = new THREE.Mesh(wheelShape, material(0xaea2a5));
     center.scale.set(wide + 0.025, radius * 0.16, radius * 0.16);
     hub.add(center);
-    root.add(hub);
-    root.userData.wheels.push({ hub, radius });
   }
 
   function lights(body, frontHeight, bumperColor = trim, frontZ = 0.485) {
@@ -327,12 +365,16 @@ export function createVehicleWorkshop() {
     root.userData.wheels = [];
     const body = new THREE.Group();
     body.scale.set(...spec.size);
+    body.name='suspension';
     root.add(body);
-    const tall = ['bus', 'van'].includes(spec.model);
-    if (tall) cityBus(body, spec);
+    const tall = ['bus','van','truck'].includes(spec.model);
+    if(spec.model==='truck'){
+      cargoMaterial??=cargoPaint();
+      deliveryTruck(body,spec.color,cargoMaterial,{box,panel,surface,sign});
+    }else if (tall) cityBus(body, spec);
     else passengerCar(body, spec);
     for (const side of [-0.411, 0.411])
-      for (const z of [-0.298, 0.281])
+      for (const z of spec.model==='truck'?[-.335,-.153,.322]:[-.298,.281])
         addWheel(root, spec, side, z, tall ? 0.435 : 0.325, tall ? 0.34 : 0.235);
     const solid = body.children.filter(
       ({ material: paint }) => !paint.map && paint.emissiveIntensity === 0,

@@ -1,3 +1,4 @@
+import { staticBounds } from './static-bounds';
 import { cityPaint } from './city-pixels';
 import { districts } from './neighborhoods';
 import * as THREE from 'three';
@@ -43,7 +44,10 @@ export function buildPublicSpace(scene: THREE.Scene, plan: CityPlan,
 
   function add(geometry: THREE.BufferGeometry, color: number, x: number, y: number, z: number,
     w: number, h: number, d: number, shadow = false, yaw = 0, roll = 0, material: THREE.Material = paint) {
-    const key = geometry.id + '/' + material.id + '/' + shadow;
+    // Keep full-length roads out of local batches. A city-wide bounding
+    // sphere would submit every tree and pavement tile to both cameras.
+    const cell = Math.max(w,d)>72 ? 'span' : Math.floor(x/72)+','+Math.floor(z/72);
+    const key = geometry.id + '/' + material.id + '/' + shadow + '/' + cell;
     let batch = batches.get(key);
     if (!batch) {
       batch = { geometry, material, shadow, pieces: [] };
@@ -475,7 +479,8 @@ export function buildPublicSpace(scene: THREE.Scene, plan: CityPlan,
     });
     mesh.castShadow = shadow;
     mesh.receiveShadow = true;
-    mesh.computeBoundingSphere();
+    // Allow the leaf shader to move vertices sideways on impact.
+    staticBounds(mesh,material===leaf?.3:0);
     group.add(mesh);
   }
 }

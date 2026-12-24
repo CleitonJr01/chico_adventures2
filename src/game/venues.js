@@ -1,3 +1,4 @@
+import {createMetro} from './metro';
 import { createQuilt, furnitureBatch, furnishInterior, makeMeal, meals } from './interior-furniture';
 import * as T from 'three';
 import { addCitySign } from './city-sign';
@@ -37,6 +38,7 @@ export function createVenues({scene,cast,plan,physics,player,placePlayer,profile
   scene.add(room);
   room.position.y=floor;
   room.visible=false;
+  const metro=createMetro(room,physics);
   const attendant=createCastRig(cast,'adulta',1.68/cast.get('adulta').getObjectByProperty('isSkinnedMesh',true).geometry.boundingBox.max.y,room);
   const dishes=new Map();
   const props=new T.Group();
@@ -56,6 +58,7 @@ export function createVenues({scene,cast,plan,physics,player,placePlayer,profile
     body.set(new T.Vector3(x,floor+y,z));
   }
   function release(){
+    metro.release();
     for(const group of solids.values()){
       for(let i=0;i<group.used;i++)group.pool[i].set(room.position,0,false);
       group.used=0;
@@ -150,7 +153,13 @@ export function createVenues({scene,cast,plan,physics,player,placePlayer,profile
     actor=kind==='workshop'||(home && tier===0)?matos:attendant;
     actor.g.visible=actor===matos || (!home && kind!=='ruin');
     actor.g.position.set(home?2.32:.9,0,-4.87-extension);
+    metro.group.visible=!!extension;
     if(extension){
+      metro.update(0);
+      for(const z of [-10,-16,-22]){
+        box(1.78,.04,z,1.21,.045,1.9,0xffcc53);
+        box(.44,4.14,z,2.4,.065,.28,0xfff5c0);
+      }
       box(0,-.18,-18.8,14,.36,24.4,0x506176,true);
       box(0,5.9,-18.8,14,.24,24.4,0x283654,true);
       for(const side of [-1,1]){
@@ -190,7 +199,7 @@ export function createVenues({scene,cast,plan,physics,player,placePlayer,profile
     physics.step();
     teleport(to,yaw);
   }
-  return {quilt,locations,enter,exit,furnish,get current(){return active;},
+  return {metro,quilt,locations,enter,exit,furnish,get current(){return active;},
     get bedX(){return bedX;}, get plate(){return plate;}, get meal(){return meal;}, floor,
     update(dt,visible) {
       for(const v of locations) v.label.visible=v.pad.visible=visible && !active && v.pad.position.distanceToSquared(player.pos)<58**2;

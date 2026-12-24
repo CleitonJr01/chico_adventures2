@@ -1,3 +1,6 @@
+import {createStreetCombat} from './street-combat';
+import {createFreerun,prepareFreerun} from './freerun';
+import {createRides} from './rides';
 import {createCarChase} from './car-chase';
 import {createWanted} from './wanted';
 import {createRiver,inRiver} from './river';
@@ -31,6 +34,7 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
     import('./prologue'),
     import('./city-attractions'),
   ]);
+  const course=prepareFreerun(layout);
   const physics = createPhysics(layout);
   hud.progress(70, 'Montando Itabuna City');
   const { scene, followLight, sun } = createScenery(layout);
@@ -66,8 +70,10 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
   const playerController = createPlayerController({
     ...context,
     spawn: layout.playerSpawn,
+    onEnemyDown(){if(!prologue?.active)combat.win();},
+    onContact(e){if(!prologue?.active)combat.hit(e);},
     onCityStrike(actor,attack,yaw) {
-      if(!prologue?.active && !life.venues.current)return city.strike(actor,attack,yaw);
+      if(!prologue?.active && !life.venues.current)return combat.strike(attack,yaw)||city.strike(actor,attack,yaw);
     },
     onDefeat() {
       defeated = true;
@@ -119,6 +125,7 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
     player.dodgeCooldown = 0;
     player.airDodged = false;
     player.usedSpringInAir = false;
+    player.throwTime = 0;
     player.attackContact = false;
     player.lax = player.laz = player.brake = 0;
     player.rail = null;
@@ -149,6 +156,12 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
   physics.streetProps(scene.userData.obstacles,scene.userData.shakeTree);
   const river=createRiver(scene,physics,fx);
   const drive=createStreetDrive({...context,scene,cast,city,life,playerController});
+  const freerun=createFreerun(course,{...context,scene,playerController,layout});
+  physics.step(); // Refresh spatial queries before choosing clear parking spots.
+  const rides=createRides({...context,scene,life,river,playerController,city});
+  const combat=createStreetCombat({...context,scene,profile,mission,playerController});
+  life.inviteMatos=combat.invite;
+  life.freerun=course;
   const radar=createMinimap({patrols:chase?.markers,plan:layout.cityPlan,climbs:layout.climbs,player,life,enemies,jobs,mission,view:cameraController.view});
 
   // Shopkeepers, the guide and job actors do not belong to the walking crowd.
@@ -162,6 +175,10 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
 
   function step(dt) {
     if (!playing || hud.dialogActive) return;
+    if(feedback.slow>0){
+      feedback.slow-=dt;
+      if(settings.motion>.1)dt*=.36;
+    }
     cityClock.seconds += dt;
     if (prologue?.active && !prologue.step(defeated, dt)) {
       defeated = false;
@@ -169,7 +186,7 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
     }
     if (defeated) {
       defeated = false;
-      drive.reset();
+      combat.reset();rides.reset();freerun.reset();drive.reset();
       life.reset();
       wanted.clear();
       mission.defeat();
@@ -191,8 +208,9 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
       return;
     }
     const outdoors=!prologue?.active&&!life.venues.current;
+    if(!prologue?.active)combat.step(dt,outdoors);
     if(outdoors)river.step(dt,player);
-    const wet=outdoors&&!player.driving&&!life.work.driving&&inRiver(player.pos.x,player.pos.z)&&player.pos.y<.27&&player.vel.y<=0;
+    const wet=outdoors&&!player.driving&&!rides.active&&!life.work.driving&&inRiver(player.pos.x,player.pos.z)&&player.pos.y<.27&&player.vel.y<=0;
     if(wet&&!player.swimming){
       player.bob=0;player.bobRate=Math.max(-2,player.vel.y*.15);
       player.st='free';player.lock=null;player.atk=null;playerController.clear();
@@ -203,12 +221,18 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
     const riding=player.driving;
     physics.syncPeople(enemies,outdoors ? city.walkers : [],!riding && !life.work.driving,residents);
     if(outdoors)drive.step(dt);
-    if(!riding){
-      if(wet)river.swim(dt,player,controls,cameraController.view.yaw);
-      else if(life.work.driving)life.work.drive(dt);
-      else if(!life.actions.busy)playerController.step(dt);
+    // Don't keep a stunned rider in a loop that skips the on-foot recovery timer.
+    if(player.st==='hurt'){
+      if(rides.active)rides.leave(false);
+      if(life.work.driving)life.work.cancel();
     }
-    if (outdoors && !riding && !wet && !life.work.driving) parkour.step(dt);
+    if(!riding){
+      if(rides.active)rides.step(dt);
+      else if(wet)river.swim(dt,player,controls,cameraController.view.yaw);
+      else if(life.work.driving)life.work.drive(dt);
+      else if(!life.transit&&!life.actions.busy&&(!outdoors||!freerun.step(dt)))playerController.step(dt);
+    }
+    if (outdoors && !riding && !rides.active && !wet && !life.work.driving) parkour.step(dt);
     if(!prologue?.active)wanted.step(dt,outdoors);
     enemyController.step(dt);
     physics.step();
@@ -216,10 +240,11 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
 
   function draw(dt, alpha, now) {
     if (!playing && presentation === 'off') return;
+    if(playing&&feedback.slow>0&&settings.motion>.1)dt*=.36;
     const blend = playing ? alpha : 1;
     const active = playing && !hud.dialogActive;
     if (!prologue?.cinematic) {
-      playerController.draw(dt, blend, active, phoneOpen);
+      playerController.draw(dt, blend, active, phoneOpen, life.transit);
       cameraController.update(dt, active ? 'play' : playing ? 'hold' : presentation, blend);
       enemyController.draw(dt, blend);
     }
@@ -249,6 +274,7 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
         hud.interact('da água',controls.code('jump').replace('Space','Espaço'),'Sair');
       }
       drive.draw();
+      if(exploring){rides.draw();freerun.draw();if(!rides.active&&!player.driving&&!life.work.driving)combat.draw();}
     }
     hud.wanted(exploring?wanted:null,enemyController.boss);
     radar(now,active && !prologue?.cinematic && !life.venues.current,Boolean(prologue?.active));
@@ -265,7 +291,10 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
         Number(player.parkourTime > 0 && Math.hypot(player.vel.x, player.vel.z) > 8),
       );
     }
-    audio.engine(active&&player.driving ? Math.hypot(player.vel.x,player.vel.z) : -1);
+    const vehicle=life.transit?'metro':drive.model||player.m.rideMotion?.kind;
+    const velocity=life.transit?life.trainSpeed:Math.hypot(player.vel.x,player.vel.z);
+    const braking=!life.transit&&controls.held(rides.active?'slide':'jump');
+    audio.engine(active&&vehicle?velocity:-1,vehicle,braking);
     audio.wind(active ? Math.hypot(player.vel.x, player.vel.z) : 0);
     feedback.glitch *= Math.exp(-6 * dt);
     period = followLight(!playing && presentation === 'tour' ? camera.position : player.pos, cityClock.seconds);
@@ -303,11 +332,11 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
     advanceEscape: () => prologue?.advancePrompt(),
     get life(){return prologue?.active?null:life;},
     get period() { return period; },
-    get cinematic() { return Boolean(prologue?.cinematic || life.actions.busy); },
+    get cinematic() { return Boolean(prologue?.cinematic || life.transit || life.actions.busy); },
     present(mode) {
       if (prologue?.active) prologue.stop();
       wanted.clear();
-      drive.reset();
+      combat.reset();rides.reset();freerun.reset();drive.reset();
       life.reset();
       hud.wallet(null);
       phoneOpen = false;
@@ -321,7 +350,7 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
       if (mode) {
         wanted.clear();
         city.resetWalkers();
-        drive.reset();
+        combat.reset();rides.reset();freerun.reset();drive.reset();
         life.reset();
         defeated = false;
         player.freestyle = mode !== 'prologue';
@@ -351,9 +380,26 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
       audio.focusMusic(false);
     },
     press(action) {
-      if(life.actions.busy)return;
-      if(player.driving){if(action==='interact')drive.interact();return;}
+      if(life.transit||life.actions.busy)return;
+      if(player.driving){
+        if(action==='interact')drive.interact();
+        if(action==='trick')drive.leap();
+        return;
+      }
+      if(rides.active){
+        if(action==='interact'||action==='jump'||action==='trick')rides.leave(action!=='interact');
+        return;
+      }
+      if(life.work.driving&&action==='trick'){
+        const {x,z}=player.vel;
+        life.work.cancel();
+        playerController.launch([x,12,z],true);
+        hud.message('Moto abandonada • turno encerrado');
+        return;
+      }
+      if(freerun.press(action))return;
       if(player.swimming){
+        if(action==='interact'&&rides.interact())return;
         if(action==='jump'){player.vel.y=11;player.swimming=false;player.grounded=false;audio.play('jump');}
         return;
       }
@@ -361,7 +407,7 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
       if (prologue?.running && action === 'interact') { playerController.interactClimb(); return; }
       if (prologue?.cinematic || (prologue?.active && action === 'interact')) return;
       if (action === 'interact') {
-        const handled = (!prologue?.active && (drive.interact() || life.interact())) || playerController.interactClimb() || (!life.dates.active && !life.delivery && life.work.active<0 && jobs?.start()) || parkour.interact();
+        const handled = (!prologue?.active && (playerController.throwTarget() || (!life.work.driving&&combat.pickup()) || rides.interact() || drive.interact() || life.interact())) || playerController.interactClimb() || (!life.dates.active && !life.delivery && life.work.active<0 && jobs?.start()) || parkour.interact();
         const shop = !handled && attractions?.closest();
         if (shop) visitShop(shop);
         else if (!handled) mission.interact();
@@ -376,6 +422,7 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
     dispose() {
       playing = false;
       stop();
+      audio.engine(-1);
       physics.dispose();
       fx.dispose();
       const assets = new Set();

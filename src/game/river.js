@@ -35,9 +35,14 @@ function fishingBoat(color){
   for(let i=0;i<7;i++)box(i%2?cream:color,-.51,1.61,(i-3)*.25,1.94,.1,.25);
   box(navy,-2.09,.2,0,.38,.68,.48);
   box(cream,-2.09,.49,0,.4,.08,.5);
-  box(wood,.96,1.23,0,.07,1.93,.07);
-  box(0xffb521,.58,1.95,0,.77,.39,.05);
-  box(cream,.57,1.94,0,.29,.11,.057);
+  box(navy,.71,.57,0,.43,.19,.91);
+  box(cream,.71,.68,0,.43,.07,.92);
+  box(navy,1.23,.66,0,.29,.78,.49);
+  box(cream,1.16,1.04,0,.31,.091,.54);
+  box(wood,1.08,1.08,0,.076,.064,.49);
+  box(wood,.96,1.23,-.57,.07,1.93,.07);
+  box(0xffb521,.58,1.95,-.57,.77,.39,.05);
+  box(cream,.57,1.94,-.57,.29,.11,.057);
   add(new T.TorusGeometry(.22,.065,6,16),0xf85026,-.57,.77,.74);
   for(const x of [-.79,-.35])box(cream,x,.77,.74,.134,.11,.14);
   const hull=new T.Mesh(mergeGeometries(pieces),new T.MeshStandardMaterial({vertexColors:true,roughness:.75}));
@@ -47,28 +52,33 @@ function fishingBoat(color){
 }
 
 export function createRiver(scene,physics,fx){
-  const geo=new T.PlaneGeometry(275,11.8,440,22).rotateX(-Math.PI/2);
+  // Centre and half-extents used by the reflection pass, in world XZ.
+  const bounds=scene.userData.riverBounds=new T.Vector4(0,137,137.5,5.9);
+  const geo=new T.PlaneGeometry(2*bounds.z,2*bounds.w,440,22).rotateX(-Math.PI/2);
   const pos=geo.attributes.position;
   const colors=new T.BufferAttribute(new Float32Array(pos.count*3),3);
   geo.setAttribute('color',colors);
   const surface=new T.Mesh(geo,new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.3}));
-  scene.add(surface); surface.position.z=137;surface.receiveShadow=true;
-  const boats=[-60,-14,18,52].map((x,i)=>{
-    const model=fishingBoat([0xd83941,0x2e71d9,0x169882,0xe64e29][i]);
+  scene.add(surface); surface.position.z=bounds.y;surface.receiveShadow=true;
+  const boats=[-60,-14,18,52,-112,109].map((x,i)=>{
+    const model=fishingBoat([0xd83941,0x2e71d9,0x169882,0xe64e29][i%4]);
     scene.add(model);
     model.position.set(x,.16,i%2?139:135);
-    return {model,x,z:i%2?139:135,solid:physics.solidBox([3.75,.62,1.57])};
+    const solid=physics.solidBox([4.36,.72,1.8]);
+    return {model,x,z:i%2?139:135,solid,probe:physics.chassis(1.8,.72,4.36,solid.handle)};
   });
   const shades=[0x125a91,0x127baa,0x159abe,0x38c9ce,0x96f4ed].map(c=>new T.Color(c));
   let time=0,frame=-1;
   function step(dt,p){
     time+=dt;
     if(Math.abs(p.pos.z-137)>65)return;
-    for(const {model,x,z,solid} of boats){
+    for(const boat of boats){
+      if(boat.occupied)continue;
+      const {model,x,z,solid}=boat;
       const q=model.position;
-      const drift=Math.sin(time*.52+x);
-      q.set(x+.52*drift,swell(x,z,time),z+.2*Math.cos(time*.7+x));
-      model.rotation.set(.05*drift,.03*drift,(swell(x+1,z,time)-swell(x-1,z,time))*.5);
+      const drift=boat.yaw===undefined?Math.sin(time*.52+x):0;
+      q.set(x+.52*drift,swell(x,z,time),z+(boat.yaw===undefined?.2*Math.cos(time*.7+x):0));
+      model.rotation.set(.05*drift,(boat.yaw||0)+.03*drift,(swell(x+1,z,time)-swell(x-1,z,time))*.5);
       solid.set(q,model.rotation.y);
     }
     if(frame===Math.floor(time*24))return;
@@ -99,5 +109,5 @@ export function createRiver(scene,physics,fx){
     if(Math.floor(time*5)!==Math.floor((time-dt)*5))fx.burst(p.pos.x,.17,p.pos.z,2,fx.SM2);
   }
   step(0,{pos:{z:137}});
-  return {step,swim};
+  return {step,swim,boats};
 }

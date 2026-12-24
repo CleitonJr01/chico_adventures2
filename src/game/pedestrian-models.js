@@ -1,4 +1,4 @@
-import { BufferGeometry, Color, Mesh, BoxGeometry, MeshStandardMaterial } from 'three';
+import { Sphere, BufferGeometry, Color, Mesh, BoxGeometry, MeshStandardMaterial } from 'three';
 import { createCastRig } from './rig';
 import { sheetGeometry, outfits } from './sheet-models';
 
@@ -31,6 +31,11 @@ export function pedestrianFactory(cast,scene,heights){
     geo.boundingBox=template.boundingBox;
     geo.boundingSphere=template.boundingSphere;
     mesh.geometry=geo;
+    // A conservative local envelope covers strides, falls and gestures.
+    // Avoid CPU skinning to recompute bounds in each camera/shadow pass.
+    mesh.boundingSphere=geo.boundingBox.getBoundingSphere(new Sphere());
+    mesh.boundingSphere.radius+=geo.boundingBox.max.y*1.5;
+    mesh.frustumCulled=true;
     const [shirt,pant]=outfits[style];
     const older=kind.startsWith('idos');
     const dyes=[null,new Color(n<8?shirt:shirts[(n+Math.floor(n/8))%shirts.length]),

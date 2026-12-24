@@ -134,6 +134,14 @@ function poseAirTrick(pose, trick, chained) {
   pose.rex -= 0.22 * preparation;
   const target = trick.kind === 'cross' && trick.side < 0 ? mirroredCross : aerialPoses[trick.kind];
   blendPose(pose, target, extension);
+  if(trick.kind==='dive'||trick.kind==='scissors'){
+    pose.rollPitch=(trick.kind==='dive'?1:-1)*Math.PI*2*smoothstep(t);
+    const tuck=smoothstep(t/.28)*(1-smoothstep((t-.56)/.36));
+    pose.llx+=(-1.78-pose.llx)*tuck;pose.rlx+=(-1.59-pose.rlx)*tuck;
+    pose.lkx+=(2.06-pose.lkx)*tuck;pose.rkx+=(1.87-pose.rkx)*tuck;
+    pose.hx+=.42*tuck;pose.hd+=.26*tuck;
+    pose.lsx-=.76*tuck;pose.rsx-=.76*tuck;
+  }
   if (chained) {
     const side = trick.side || 1;
     pose.rt += side * .6 * extension;
@@ -148,6 +156,24 @@ function poseAirTrick(pose, trick, chained) {
 
 export function enrichHeroPose(pose, state, clock, rig) {
   const speed = state.spd;
+  if(state.mode==='atk'&&state.at){
+    const a=state.at,t=state.t;
+    const wind=smoothstep(t/(a.hs*.7))*(1-smoothstep((t-a.hs*.7)/(a.hs*.33)));
+    const hit=smoothstep((t-a.hs*.56)/(a.hs*.52))*(1-smoothstep((t-a.he)/(a.dur-a.he)));
+    if(a.finish){
+      // Compress before the uppercut, then open the chest through impact.
+      pose.y-=.087*wind;pose.hx+=.42*wind-.37*hit;
+      pose.ty+=.74*wind-.71*hit;pose.rkx+=.81*wind;
+      pose.rsx+=(-2.37-pose.rsx)*hit;pose.rex+=(-.19-pose.rex)*hit;
+      pose.lsx+=.64*hit;pose.hd-=.28*hit;
+    }else if(a.id==='furacao'){
+      pose.ty+=.58*wind;pose.rsz-=1.21*hit;pose.lsz+=.83*hit;
+      pose.llx-=.76*hit;pose.lkx+=.82*hit;
+    }else if(a.id==='cometa'){
+      pose.hx-=.52*hit;pose.hz+=.51*hit;pose.lsz+=.95*hit;
+      pose.rlx+=(-1.73-pose.rlx)*hit;pose.rkx+=(.07-pose.rkx)*hit;
+    }
+  }
   if (state.mode === 'dodge') return poseDodge(pose, state);
   if (state.mode === 'slide') return poseSlide(pose, state);
   if (state.mode === 'roll') return poseRoll(pose, state);
@@ -183,7 +209,13 @@ export function enrichHeroPose(pose, state, clock, rig) {
   }
   if (state.mode === 'free' && state.air && state.takeoff > 0) {
     const strong = clamp(state.takeoff / 0.28, 0, 1);
-    if (state.gesture === 'wall-jump') {
+    if(state.gesture==='swing'){
+      pose.lsx-=2.8*strong;pose.rsx-=2.33*strong;pose.hx-=.34*strong;
+      pose.llx-=.88*strong;pose.rkx+=.81*strong;
+    }else if(state.gesture==='spring'){
+      pose.lsz+=1.29*strong;pose.rsz-=1.29*strong;pose.hd-=.27*strong;
+      pose.llx-=.55*strong;pose.rlx-=.55*strong;pose.lkx+=.9*strong;pose.rkx+=.9*strong;
+    }else if (state.gesture === 'wall-jump') {
       pose.ty += 0.62 * strong;
       pose.hz -= rig.side * 0.33 * strong;
       pose.lsx -= 1.0 * strong;

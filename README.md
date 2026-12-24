@@ -15,6 +15,18 @@ Abra o endereço exibido pelo Vite em um navegador com WebGL 2.
 
 Na primeira partida, **Jogar** começa na casa do Chico com o prólogo 3D e um duelo tutorial com Levi Feras. Avance as falas com **Enter**, **F** ou **A** no controle. Siga as teclas na tela para escapar pela janela com Nami. Depois da explosão, leve Nami até a escada marcada, aperte **F** e segure **W**. Use **Espaço** para subir se ficar pendurado. Pule o vão e pouse na laje marcada para concluir a fuga. Para repetir a abertura, use **Rever prólogo no menu principal**.
 
+### Parkour, transporte e combate na cidade
+
+Abra **Lagosta Maps** no celular para localizar barras, guarda-sóis, quiosques, telhados e o exemplar mais próximo de cada transporte leve ou barco. Há quatro pontos por tipo de transporte leve e seis barcos no rio. Os comandos abaixo usam o teclado padrão.
+
+- Salte de frente para uma parede segurando a direção para subir. Aproxime-se na diagonal para correr de lado. Pule de novo para se lançar para a parede oposta. Segure **F** ao alcançar uma borda para se pendurar. Ao ficar pendurado, mova-se ao longo da borda e aperte **Espaço** para subir.
+- Segure **F** durante o salto para agarrar uma barra. Use **W/S** para embalar, **Espaço** para se lançar ou **Ctrl** para soltar. Segure o salto ao pousar sobre um toldo ou guarda-sol. Use **Ctrl** na descida de um telhado.
+- Dê um salto curto para atravessar a janela do quiosque Voa Cacau. Um salto alto permite alcançar a placa. Combine uma direção com **T** no ar para variar a manobra.
+- Use **F** para embarcar ou sair e **T** para saltar com impulso. Na moto de entrega, esse salto encerra o turno. Nos veículos leves e barcos também é possível saltar com **Espaço** e frear com **Ctrl**. Nos carros, caminhões e ônibus, **Espaço** freia.
+- Na Estação Mangabinha, escolha uma porta à direita e pague duas fichas para ir ao Centro, à Feira ou à Faculdade.
+- Use **F** perto de uma caixa de madeira para pegar uma ripa de quatro golpes. Fixe um capanga com **Q**, atordoe-o e aperte **F** de perto para arremessá-lo. Chame Matos pelo **ZapZap** antes da luta para combinar ataques.
+- Com três vitórias, use **J, J, K** para o Furacão. Com oito, ataque na parede para usar o Cometa.
+
 ### Entregas na Rua da Rádio
 
 No mundo aberto, procure os dois balcões na mesma calçada da posição inicial. O de **Cartas** fica perto do início, a oeste da Avenida do Cacau. Atravesse a avenida para chegar ao de **Pizzas**. Pressione **F** ou **R3** no balcão. Cada turno tem três destinos, com 125 segundos para cartas ou 145 para pizzas.
