@@ -15,7 +15,7 @@ export interface Guide {
   id: string;
   name: string;
   role: string;
-  model: 'lia' | 'nox' | 'dora';
+  model: 'matos' | 'nox' | 'dora';
   point: Point;
   request: string;
   reminder: string;
@@ -243,10 +243,10 @@ const baseChapters: readonly [Chapter, Chapter, Chapter, Chapter] = [
     secret: checkpoints.secret,
     secretName: 'Fita pirata',
     guide: {
-      id: 'lia-sinal',
-      name: 'Lia Válvula',
-      role: 'Mecânica do bairro',
-      model: 'lia',
+      id: 'matos-sinal',
+      name: 'Matos',
+      role: 'Amigo do Chico',
+      model: 'matos',
       point: [-4, 0, 18.5],
       request: 'O transmissor queimou minha última fita. Acho que deixei outra no alto do cais de carga.',
       reminder: 'Contorne a fundição pela direita. Suba a escada de carga até o terraço atrás do guindaste.',
@@ -452,10 +452,10 @@ const baseChapters: readonly [Chapter, Chapter, Chapter, Chapter] = [
     secret: [41.4, 11.55, -12.7],
     secretName: 'Chave do zelador',
     guide: {
-      id: 'lia-praca',
-      name: 'Lia Válvula',
-      role: 'Mecânica do bairro',
-      model: 'lia',
+      id: 'matos-praca',
+      name: 'Matos',
+      role: 'Amigo do Chico',
+      model: 'matos',
       point: [4.1, 0, 29],
       request: 'Encontrei um jeito de devolver a luz à praça. A velha chave deve estar ao lado da turbina.',
       reminder: 'Pegue a rampa azul do lado direito da entrada. Siga as passarelas mais altas até a turbina.',
@@ -487,7 +487,7 @@ const baseChapters: readonly [Chapter, Chapter, Chapter, Chapter] = [
     objectives: [
       visit(
         'Investigue a praça central',
-        'Lia está perto das luzes. Contorne a praça por trás, à direita, até a rampa da turbina.',
+        'Matos está perto das luzes. Contorne a praça por trás, à direita, até a rampa da turbina.',
         [0, 0, 25],
       ),
       visit(

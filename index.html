@@ -87,7 +87,10 @@
     <div id="game-fade" aria-hidden="true"></div>
 
     <main id="menu" class="screen" aria-labelledby="menu-title" hidden>
-      <h1 id="menu-title"><span>Chico</span> <em>Origens</em></h1>
+      <div class="studio-art" aria-hidden="true">
+        <img src="/src/assets/menu/espiral.svg" alt="" draggable="false"/>
+      </div>
+      <h1 id="menu-title"><img src="/src/assets/menu/titulo.svg" alt="Chico Origens" draggable="false"/></h1>
       <div class="menu-console">
         <div id="menu-actions" class="title-actions">
           <button type="button" data-action="continue-city" hidden>Continuar</button>
@@ -288,19 +291,11 @@
       <div class="phone-grip" aria-hidden="true"></div>
     </aside>
 
-    <div id="loading" class="screen">
-      <div class="loading-inner">
-        <img
-          class="title-art"
-          src="/src/assets/menu/chico-origens.jpeg"
-          width="1600"
-          height="900"
-          alt="Chico Origens"
-          draggable="false"
-        />
-        <div id="lbar"><div id="lfill"></div></div>
-        <p id="lstep">Preparando Itabuna City</p>
-      </div>
+    <section id="opening" class="screen" aria-label="Abertura da Chico Entertainment">
+      <video src="/videos/intro.mp4" playsinline disablepictureinpicture preload="auto" aria-label="Um jogo feito por Chico Entertainment"></video>
+    </section>
+    <div id="loading" class="screen" role="progressbar" aria-label="Carregando Itabuna City" hidden>
+      <video src="/videos/carregamento.mp4" preload="auto" muted loop playsinline aria-hidden="true"></video>
     </div>
     <div id="boot-error" class="screen" role="alert" hidden></div>
     <script type="module" src="/src/main.js"></script>

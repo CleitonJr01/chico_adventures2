@@ -4,6 +4,11 @@ export const archetypes = {
     radius: 0.56, scale: 0.86, range: 3.8, reach: 2.85,
     windup: 0.92, recovery: 1.12, damage: 19, cooldown: 0.55,
   },
+  besouro: {
+    name: 'Besouro', color: 0xd92c48, health: 220, speed: 4.4,
+    radius: 0.56, scale: 0.84, range: 3.8, reach: 2.85,
+    windup: 0.92, recovery: 1.12, damage: 19, cooldown: 0.55,
+  },
   pursuer: {
     name: 'Caçador',
     color: 0xf26852,
@@ -199,9 +204,10 @@ export interface EnemySpawn {
 
 export const creatureKinds = ['beetle', 'wisp', 'gecko'] as const;
 
-export const bossKinds = ['operator', 'mole', 'regent', 'warden', 'levi'] as const;
+export const bossKinds = ['operator', 'mole', 'regent', 'warden', 'levi', 'besouro'] as const;
 export type BossKind = (typeof bossKinds)[number];
 export const bossPatterns = {
+  besouro: [['hook', 'wave', 'crush'], ['dash', 'hook', 'wave'], ['volley', 'dash', 'hook', 'crush', 'wave']],
   levi: [['jab', 'crush', 'wave'], ['dash', 'jab', 'crush'], ['volley', 'dash', 'jab', 'wave', 'crush']],
   operator: [
     ['dash', 'wave', 'volley'],

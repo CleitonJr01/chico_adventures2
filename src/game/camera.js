@@ -103,7 +103,13 @@ export function createCameraController({
     if (boarding && !mouseOrbit && motion>.1) {
       yawInput=lerpAngle(yawInput,player.doorView,weight(6,dt));
       pitchInput=smooth(pitchInput,.26,6,dt);
-    } else if (player.driving && !mouseOrbit && manualAge > .65) {
+    } else if (player.datePartner && !mouseOrbit && manualAge>.65) {
+      const partner=player.datePartner;
+      const axis=Math.atan2(partner.z-feet.z,feet.x-partner.x);
+      const side=Math.cos(axis-yawInput)<0?Math.PI:0;
+      yawInput=lerpAngle(yawInput,axis+side,weight(5,dt));
+      pitchInput=smooth(pitchInput,.16,5,dt);
+    } else if ((player.driving||player.m.riding) && !mouseOrbit && manualAge > .65) {
       yawInput = lerpAngle(yawInput, player.yaw + Math.PI, weight(5, dt));
       pitchInput = smooth(pitchInput, .29, 5, dt);
     } else if (lock && !mouseOrbit) {
@@ -154,6 +160,7 @@ export function createCameraController({
     player.m.g.visible = player.m.g.visible ? collisionDistance > .66 : collisionDistance > .85;
 
     target.copy(view.focus).lerp(origin, clamp(1 - collisionDistance / 2.5, 0, 0.85));
+    if(player.datePartner)target.lerp(desired.copy(player.datePartner).setY(origin.y),.5);
     if (lock) target.lerp(desired.set(lock.pos.x, lock.pos.y + 1, lock.pos.z), 0.22);
     camera.lookAt(target);
     if (wall && Math.abs(player.wsd) > .01) lastWallSide = player.wsd;

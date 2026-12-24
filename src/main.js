@@ -9,6 +9,7 @@ import { attachMouseInput } from './game/mouse-input';
 import { createControls } from './game/controls';
 import { createSettings } from './game/settings';
 import { createHud } from './ui/hud';
+import { playOpening } from './ui/opening';
 import { createMenu } from './ui/menu';
 import { createPhone } from './ui/phone';
 
@@ -19,7 +20,7 @@ const hud = createHud(settings.values);
 const menu = createMenu({
   controls, audio, settings, applySettings, dispatch,
   onPanel(panel) {
-    arena?.present(panel === 'exit-game' ? 'off' : 'tour');
+    arena?.present('off');
     if (panel === 'exit-game') audio.suspend();
   },
 });
@@ -92,7 +93,7 @@ function showPhone() {
 }
 
 function showMainMenu() {
-  arena.present('tour');
+  arena.present('off');
   menu.show(Boolean(readCityCheckpoint()), prologueCompleted);
 }
 
@@ -282,11 +283,17 @@ function buildStage() {
 }
 
 async function boot() {
+  const skipped = await playOpening(audio.vol);
+  const loader = document.querySelector('#loading video');
   hud.progress(15, 'Preparando o renderizador');
+  loader.play().catch(() => {}); // Continue loading even if MP4 playback is unavailable.
+  const minimum = new Promise(resolve => setTimeout(resolve, skipped ? 0 : 900));
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   try {
     renderer = new RetroRenderer();
   } catch (error) {
     console.error(error);
+    loader.pause();
     hud.error('O jogo precisa de um navegador com WebGL 2 e aceleração gráfica.');
     return;
   }
@@ -298,6 +305,8 @@ async function boot() {
     hud.progress(35, 'Carregando ChicoNerd e a cidade');
     ({ createArena } = await import('./game/arena'));
     arena = await buildStage();
+    hud.progress(100, 'Itabuna City pronta');
+    await minimum;
     audio.mode('menu');
     attachInput();
     hud.finishLoading();
@@ -305,6 +314,8 @@ async function boot() {
   } catch (error) {
     console.error(error);
     hud.error('Falha ao carregar o distrito. Recarregue a página para tentar novamente.');
+  } finally {
+    loader.pause();
   }
 }
 

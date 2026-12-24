@@ -21,7 +21,19 @@ No mundo aberto, procure os dois balcões na mesma calçada da posição inicial
 
 Siga o marcador e vire o Chico para o aro. Os pontos verdes indicam direção e alcance. Mantenha o arco livre de paredes e marquises e aperte **G** ou **↓** no direcional para lançar. A pizza tem menos alcance e faz uma curva mais alta. Em caso de erro, reposicione-se e tente de novo. O pagamento em fichas considera entregas, precisão e segundos restantes. Ao esgotar o tempo, as entregas concluídas ainda contam.
 
+Para alcançar as sacadas, fique a cerca de três metros da fachada e lance no alto do salto duplo. Para as coberturas, suba pela escada e vire para o aro.
+
+### Empregos e encontros
+
+Em **Empregos**, escolha um turno e siga o GPS. Para dirigir o táxi, entre no carro amarelo com **F**, freie com **Espaço** e confirme o embarque e o desembarque com **F**. Depois do pagamento, você pode aceitar outra corrida ao volante ou sair e deixar o carro estacionado.
+
+No **NerdMatch**, marque um encontro e cumprimente seu par na praça. Caminhem até o círculo rosa para dançar ou o azul para posar. Pressione **F** para começar e depois uma vez por batida quando o círculo ficar verde. A foto fica na galeria.
+
 ### Exploração
+
+Em casa, aproxime-se da lateral da cama à esquerda e pressione **F** ou **R3**. Chico se deita, recupera a vida e acorda na manhã seguinte. Para sair, volte ao tapete verde junto à porta.
+
+Na pizzaria, no restaurante, no mercado e na academia, aproxime-se do prato no balcão. No shopping, procure a praça de alimentação à esquerda. Use **F** ou **R3** para comprar e consumir o pedido. A refeição recupera a vida e dá 25 segundos de impulso.
 
 Em **Itabuna City**, atravesse a praça por baixo, suba pela rampa ou pelas escadas e conecte os telhados pelas passarelas e corrimãos. Aperte **F** perto de uma escada amarela e use frente ou trás para subir ou descer. O nome da loja no HUD indica que você pode consultar a vitrine com **F**.
 
@@ -83,9 +95,11 @@ Na cidade livre, agressões, atropelamentos, danos a carros e roubos de veículo
 
 Uma infração leve soma 1 ponto. Roubar um carro ou matar um pedestre soma 2. Antes da primeira estrela, a suspeita some após 20 segundos sem infrações se o total ficar abaixo de 4 pontos. Ao chegar a 4 pontos, a denúncia leva 4 segundos para chamar os capangas. As próximas estrelas exigem 10, 20, 36 e 60 pontos acumulados, com pelo menos 6 segundos entre níveis.
 
-A primeira estrela traz dois perseguidores. Guardas e atiradores entram aos poucos. Na quinta estrela, Levi Feras lidera um grupo de oito inimigos. Para perder uma estrela, fique fora de vista por 18, 25, 33, 42 ou 55 segundos, conforme o nível atual. O contador abaixo do radar reinicia quando Chico é visto ou comete outra infração. A fuga completa a partir de cinco estrelas leva 2 min 53 s sem ser visto.
+A primeira estrela traz dois perseguidores. Guardas e atiradores entram aos poucos. Na quinta estrela, Besouro, o braço direito de Levi Feras, lidera um grupo de oito inimigos. Para perder uma estrela, fique fora de vista por 18, 25, 33, 42 ou 55 segundos, conforme o nível atual. O contador abaixo do radar reinicia quando Chico é visto ou comete outra infração. A fuga completa a partir de cinco estrelas leva 2 min 53 s sem ser visto.
 
-Ao fugir de carro, Chico atrai um carro de capangas nos níveis 1 e 2, dois nos níveis 3 e 4 e três no nível 5. Eles seguem o último trajeto visto, podem bater no carro de Chico e retomam a perseguição a pé quando ele sai. Vencer Levi ou ser derrotado encerra a perseguição.
+Ao fugir de carro, Chico atrai um carro de capangas nos níveis 1 e 2, dois nos níveis 3 e 4 e três no nível 5. Eles seguem o último trajeto visto, podem bater no carro de Chico e retomam a perseguição a pé quando ele sai. Vencer Besouro ou ser derrotado encerra a perseguição.
+
+A partir da segunda estrela, um capanga tenta ultrapassar e fechar a frente de Chico. Na terceira, um carro pode bloquear parte da rua. Na quarta e na quinta, dois carros podem bloquear lados alternados da pista, com menos espaço para manobrar na quinta. O radar mostra os carros em vermelho e os bloqueios em amarelo e preto. Procure ruas laterais ou passe pelo lado livre do bloqueio.
 
 ## Desenvolvimento
 

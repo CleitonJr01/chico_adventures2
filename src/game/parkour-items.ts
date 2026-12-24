@@ -16,7 +16,7 @@ export const parkourItems: Record<string, ParkourItem[]> = {
       kind: 'egg',
       at: [67, 8.3, -105.4],
       title: 'Fliperama portátil',
-      text: 'O recorde é de três letras: LIA. Até hoje, ninguém descobriu quem ficou em segundo.',
+      text: 'MATOS está no topo do placar. Até hoje, ninguém descobriu quem ficou em segundo.',
     },
     {
       kind: 'egg',

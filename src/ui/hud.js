@@ -21,8 +21,6 @@ export function createHud(settings) {
   const message = q1('#msg');
   const impact = q1('#hurtfx');
   const loading = q1('#loading');
-  const bar = q1('#lfill');
-  const currentStep = q1('#lstep');
   const errorScreen = q1('#boot-error');
   const hint = q1('#hint');
   const time = q1('#run-time');
@@ -127,8 +125,8 @@ export function createHud(settings) {
   return {
     progress(percent, step) {
       loading.hidden = false;
-      bar.style.width = `${percent}%`;
-      currentStep.textContent = step;
+      loading.setAttribute('aria-valuenow',String(percent));
+      loading.setAttribute('aria-valuetext',step);
     },
     finishLoading() {
       loading.hidden = true;
@@ -211,7 +209,7 @@ export function createHud(settings) {
       const height = Math.abs(elevation) >= 3 ? ` · ${elevation > 0 ? '↑' : '↓'} ${Math.round(Math.abs(elevation))} m` : '';
       write(waypoint.lastElementChild, `${Math.ceil(distance)} m${height}`);
     },
-    wanted(state,levi) {
+    wanted(state,hunterBoss) {
       const count=state?.stars??0;
       wanted.hidden=!count && !state?.suspicious;
       if(wanted.hidden)return;
@@ -226,13 +224,13 @@ export function createHud(settings) {
         fill(escape,state.suspicionProgress);
         return;
       }
-      write(status,searching?'BUSCA '+Math.ceil(state.remaining)+'s':count===5?'LEVI FERAS':'PROCURADO');
+      write(status,searching?'BUSCA '+Math.ceil(state.remaining)+'s':count===5?'BESOURO':'PROCURADO');
       fill(escape,state.escapeProgress);
-      if(levi?.hunter && levi.hp>0){
+      if(hunterBoss?.hunter && hunterBoss.hp>0){
         boss.hidden=false;
-        fill(bossFill,levi.hp/levi.mhp);
-        write(bossPhase,'FASE '+levi.phase);
-        write(q1('#boss-name'),levi.spec.name.toUpperCase());
+        fill(bossFill,hunterBoss.hp/hunterBoss.mhp);
+        write(bossPhase,'FASE '+hunterBoss.phase);
+        write(q1('#boss-name'),hunterBoss.spec.name.toUpperCase());
       }
     },
     objective(data) {

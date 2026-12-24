@@ -3,7 +3,7 @@ import { smoothstep } from '../engine/math';
 // Pose targets use the same clock as the hit windows. The rig blends back to locomotion.
 export function enemyPose(pose, enemy) {
   const {kind,pattern,wind,t,direction}=enemy;
-  if (!pattern || !['levi','gunner','guard','pursuer'].includes(kind)) return;
+  if (!pattern || !['levi','besouro','gunner','guard','pursuer'].includes(kind)) return;
   const time=t-wind;
   const ready=smoothstep(t/(wind*.72));
   const strike=smoothstep((time+.11)/.15);
@@ -12,7 +12,7 @@ export function enemyPose(pose, enemy) {
   if (!weight) return;
   const bend=.42+.34*(1-strike);
   const target={
-    y:.64-.11*bend, llx:-bend, lkx:bend, rlx:-.18, rkx:bend*.68,
+    y:.36-.040*bend, llx:-bend, lkx:bend, rlx:-.18, rkx:bend*.68,
     hd:-.15, rt:.16, hx:.24, lsx:-.58, lex:-1.14, rsx:-.65, rex:-1.1,
   };
   if (pattern==='burst'||pattern==='bolt'||pattern==='volley') {
@@ -25,7 +25,7 @@ export function enemyPose(pose, enemy) {
       llx:-.91,lkx:.91,rlx:.67,rkx:.26});
   } else if(pattern==='wave'||pattern==='crush') {
     const wide=pattern==='wave'?.95:.27;
-    Object.assign(target,{y:.62-.14*strike,hx:-.24+1.15*strike,hd:.18-.61*strike,
+    Object.assign(target,{y:.35-.073*strike,hx:-.24+1.15*strike,hd:.18-.61*strike,
       lsx:-2.62+2.12*strike,rsx:-2.62+2.12*strike,lsz:wide,rsz:-wide,
       rex:-.34,lex:-.34,llx:-.32-.7*strike,rlx:-.32-.7*strike,lkx:.48+.66*strike,rkx:.48+.66*strike});
   } else {

@@ -89,6 +89,7 @@ export function createEnemies({
       spec,
       active: false,
       boss: bossKinds.includes(kind),
+      duelist: kind==='levi' || kind==='besouro',
       creature,
       guard: kind === 'guard' || kind === 'brute' || kind === 'beetle',
       pos: v(),
@@ -114,7 +115,7 @@ export function createEnemies({
       yaw: 0,
     };
     // Draw each lane in the same local space as the central warning.
-    if (kind === 'levi' || kind === 'gunner') {
+    if (enemy.duelist || kind === 'gunner') {
       for (const angle of volleyAngles) {
         const wing = new THREE.Mesh(lineGeometry, enemy.line.material);
         enemy.line.add(wing);
@@ -437,7 +438,7 @@ export function createEnemies({
       enemy.cooldown -= dt;
       enemy.jumpCooldown -= dt;
       const ranged = enemy.kind === 'gunner' || enemy.kind === 'wisp';
-      const wanted = ranged ? 9.5 : enemy.kind === 'levi' ? 1.55 : enemy.boss ? 5 : enemy.kind==='guard' ? 1.55 : 2.7;
+      const wanted = ranged ? 9.5 : enemy.duelist ? 1.55 : enemy.boss ? 5 : enemy.kind==='guard' ? 1.55 : 2.7;
       const range = enemy.hunter ? 48 : ranged || arenaWave ? 34 : 25;
       const goal=enemy.hunter ?? player.pos;
       const gx=goal.x-enemy.pos.x, gz=goal.z-enemy.pos.z;
@@ -491,7 +492,7 @@ export function createEnemies({
           if (['jab','hook','bash','bite'].includes(enemy.pattern)) {
             enemy.vel.set(Math.sin(enemy.yaw)*6,0,Math.cos(enemy.yaw)*6);
           }
-          if (['wave','crush'].includes(enemy.pattern) && enemy.kind==='levi')
+          if (['wave','crush'].includes(enemy.pattern) && enemy.duelist)
             fx.dust(enemy.pos.x,enemy.pos.y,enemy.pos.z,14,5);
           if (enemy.pattern === 'volley') {
             fire(enemy);
@@ -514,7 +515,7 @@ export function createEnemies({
           fire(enemy, 0.21);
         }
         if (enemy.pattern === 'dash' || enemy.pattern === 'pounce') {
-          const speed = enemy.kind === 'levi' ? 16 : enemy.boss ? 26 : enemy.pattern === 'pounce' ? (time < 0.23 ? 20 : 11) : 19;
+          const speed = enemy.duelist ? 16 : enemy.boss ? 26 : enemy.pattern === 'pounce' ? (time < 0.23 ? 20 : 11) : 19;
           enemy.vel.x = Math.sin(enemy.yaw) * speed;
           enemy.vel.z = Math.cos(enemy.yaw) * speed;
         }
@@ -541,7 +542,7 @@ export function createEnemies({
         }
       } else {
         approach(enemy.vel, 0, 0, 51 * dt);
-        if (enemy.kind==='levi' && (enemy.pattern==='jab' || (enemy.phase>=2 && enemy.pattern==='dash'))) {
+        if (enemy.duelist && (enemy.pattern==='jab' || (enemy.phase>=2 && enemy.pattern==='dash'))) {
           enemy.vel.x=enemy.vel.z=0;
           begin(enemy,enemy.pattern==='jab'?'hook':'wave');
           physics.move(enemy,dt,1);
@@ -565,7 +566,7 @@ export function createEnemies({
     const windup = enemy.hp > 0 && pattern && enemy.t < enemy.wind;
     const wave = enemy.hp > 0 && pattern === 'wave' && !windup && enemy.t - enemy.wind <= activeWindow(enemy);
     const ranged = ['bolt','volley','burst'].includes(pattern);
-    const rush = (enemy.kind==='levi' || enemy.kind==='pursuer') && pattern === 'dash';
+    const rush = (enemy.duelist || enemy.kind==='pursuer') && pattern === 'dash';
     const aimed = ranged || pattern === 'pounce' || rush;
     enemy.m.g.visible = visible;
     enemy.bar.visible = !player.fleeing && visible && enemy.hp > 0 && !enemy.boss;
@@ -586,7 +587,7 @@ export function createEnemies({
     if (model.perform) model.perform(enemy, dt);
     else animRig(model, { spd: speed, mode, air: !enemy.grounded, vy: enemy.vel.y, tw: 1,
       combat: mode==='free' || charging ? enemy : null }, dt);
-    if (windup && !model.perform && !['levi','gunner','guard','pursuer'].includes(enemy.kind)) {
+    if (windup && !model.perform && !['levi','besouro','gunner','guard','pursuer'].includes(enemy.kind)) {
       const progress = enemy.t / enemy.wind;
       model.torso.rotation.x = (ranged ? -0.11 : -0.4) * progress;
       model.sR.rotation.x = (ranged ? -1.3 : 1.4) * progress;

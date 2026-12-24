@@ -1,11 +1,13 @@
 import * as T from 'three';
 import {districtAt,districts} from './neighborhoods';
+import {createInteriorActions} from './interior-actions';
 import {createVenues} from './venues';
 import {createWork} from './city-work';
 import {careers,homes,furniture} from './nerd-profile';
-import {createCastRig} from './rig';
+import {createDates} from './dates';
+import {makeMeal} from './interior-furniture';
 
-const park=[30,.12,13];
+
 const services={
   mall:'Comprar decoração',market:'Comprar lanche • 3',gym:'Treinar impulso • 4',police:'Pegar recompensa',
   clinic:'Recuperar vida',pizza:'Pedir pizza • 5',cafe:'Almoçar • 4',lan:'Editar vídeo',
@@ -14,30 +16,55 @@ const services={
   home:'Dormir até de manhã',
 };
 export function createCityLife(ctx) {
-  const {plan,player,profile,wallet,city,scene,camera,cast,renderer,physics,hud,controls,mission,jobs,clock}=ctx;
+  const {plan,player,profile,wallet,city,scene,camera,renderer,physics,hud,controls,mission,jobs,clock}=ctx;
   const {data}=profile;
   const venues=createVenues(ctx);
+  const actions=createInteriorActions(ctx,venues);
   const work=createWork(ctx,capture);
-  const date=createCastRig(cast,'adulta',1.7/cast.get('adulta').getObjectByProperty('isSkinnedMesh',true).geometry.boundingBox.max.y,scene).g;
-  date.position.fromArray(park);date.visible=false;
-  let pin,elapsed=0,invite='',timer=0;
+  const dates=createDates(ctx,capture);
+  const pizza=makeMeal('pizza');
+  pizza.visible=false;
+  scene.add(pizza);
+  let pin,elapsed=0,timer=0,delivery=0;
+  data.album??=[];
   const pinPoint=new T.Vector3();
   const district=()=>districts[venues.current?.district??districtAt(plan,player.pos.x,player.pos.z)][0];
-  const guide=(name,at)=>{pin=at?{name,at}:null;return pin?'GPS • '+name:'GPS desligado';};
+  const guide=(name,at)=>{
+    if(work.active>=0||dates.active)return 'GPS em uso pela atividade atual.';
+    pin=at?{name,at}:null;return pin?'GPS • '+name:'GPS desligado';};
   const message=text=>hud.message(text);
-  function capture(selfie){
+  function capture(selfie,partner){
+    const restore=[];
     const cam=camera.clone();
-    if(selfie){
+    if(partner){
+      const a=player.m.g,b=partner.g;
+      const center=a.position.clone().lerp(b.position,.5);
+      center.y+=1.18;
+      const axis=b.position.clone().sub(a.position);
+      const normal=new T.Vector3(-axis.z,0,axis.x).normalize();
+      const range=Math.max(2.15,(axis.length()+1.2)/cam.aspect);
+      const end=center.clone().addScaledVector(normal,range);end.y+=.35;
+      cam.position.lerpVectors(center,end,physics.cameraFraction(center,end));cam.lookAt(center);
+      for(const actor of [a,b]){
+        const yaw=actor.rotation.y;
+        restore.push(()=>actor.rotation.y=yaw);
+        actor.rotation.y=Math.atan2(cam.position.x-actor.position.x,cam.position.z-actor.position.z);
+      }
+    }else if(selfie){
       const center=player.pos.clone().add(new T.Vector3(0,1.28,0));
       const end=center.clone().add(new T.Vector3(Math.sin(player.yaw)*2,.52,Math.cos(player.yaw)*2));
       cam.position.lerpVectors(center,end,physics.cameraFraction(center,end));cam.lookAt(center);
     }
-    renderer.render(scene,cam,performance.now(),0);
+    try{renderer.render(scene,cam,performance.now(),0);}finally{restore.forEach(fn=>fn());}
     const photo=document.createElement('canvas');
     photo.width=384;photo.height=Math.round(384/cam.aspect);
     photo.getContext('2d').drawImage(renderer.canvas,0,0,photo.width,photo.height);
+    if(data.photo){
+      data.album.unshift({photo:data.photo,caption:data.caption,shared:data.shared});
+      data.album.length=Math.min(5,data.album.length);
+    }
     data.photo=photo.toDataURL('image/jpeg',.76);
-    data.caption=(selfie?'Selfie':'Foto')+' • '+district();
+    data.caption=(partner?'Com '+dates.active:selfie?'Selfie':'Foto')+' • '+district();
     data.shared=false;
     return profile.save()?'Foto salva na galeria':'Foto disponível nesta sessão';
   }
@@ -50,26 +77,46 @@ export function createCityLife(ctx) {
     return '+'+likes+' fãs';
   }
   function accept(i){
-    if(player.driving||player.swimming)return 'Volte a pé para começar um turno.';
+    if(dates.active||delivery||actions.busy)return 'Termine a atividade atual.';
+    if((player.driving&&!(i===3&&player.workTaxi))||player.swimming)return 'Volte a pé para começar um turno.';
     if(work.active>=0)return 'Encerre o turno atual.';
     if(venues.current)venues.exit();
     if(i<2)return guide(careers[i][0],jobs.routes[i].start);
     pin=null;
-    work.start(i);
+    if(!work.start(i))return 'Veículo em manutenção. Tente novamente em instantes.';
     return careers[i][1]+' • Siga a seta!';
   }
-  function eat(price){
-    if(!wallet.spend(price,'Alimentação'))return 'Saldo insuficiente.';
-    player.hp=player.mhp;player.fieldBoost=25;return 'Vida cheia • impulso por 25 s';
+  function eat(){
+    if(delivery||actions.busy||work.active>=0||dates.active||venues.current||player.driving||player.swimming)
+      return 'Peça a pé na rua, fora de uma atividade.';
+    delivery=6;
+    return 'Pizza a caminho • pagamento na entrega';
+  }
+  function deliver(dt){
+    if(!delivery)return;
+    delivery=Math.max(.01,delivery-dt);
+    if(delivery>.01||!player.grounded||player.st!=='free'||player.driving||player.swimming||venues.current||actions.busy)return;
+    delivery=0;
+    if(!wallet.spend(5,'iFome'))return message('Entrega cancelada • saldo insuficiente');
+    const {pos,yaw}=player;
+    const plate={x:pos.x+.72*Math.sin(yaw),y:pos.y+1.04,z:pos.z+.72*Math.cos(yaw),yaw};
+    pizza.position.copy(plate);pizza.visible=true;
+    controls.clear();
+    actions.start(false,{plate,meal:pizza,floor:0,delivery:true});
+  }
+  function begin(sleep,price){
+    if(actions.busy)return;
+    if(!player.grounded || player.st!=='free'|| Math.abs(player.pos.y-venues.floor)>.18)
+      return message('Fique de pé no chão para interagir.');
+    if(!sleep && !wallet.spend(price,'Alimentação'))return message('Saldo insuficiente.');
+    controls.clear();
+    actions.start(sleep);
+    hud.interact(null);
   }
   function visit(v){
     const kind=v.kind;
     const job={police:8,studio:11,campus:5,tower:9,workshop:2}[kind];
     if(job!=null)return accept(job);
-    if(kind==='home'){
-      clock.seconds=(Math.floor(clock.seconds/360)+1)*360+8;
-      player.hp=player.mhp;return 'Bom dia, Chico!';
-    }
     if(kind==='subway'){
       if(!wallet.spend(2,'Metrô'))return 'Saldo insuficiente.';
       venues.exit([-11,.12,41.25]);return 'Estação Centro';
@@ -86,15 +133,23 @@ export function createCityLife(ctx) {
     if(kind==='lan')return publish();
     if(kind==='clinic'){player.hp=player.mhp;return 'Vida restaurada';}
     if(kind==='friend'){profile.message('Nox • O galpão tem um tesouro por dia.');return 'Nox enviou uma dica.';}
-    return eat(({market:3,gym:4,pizza:5,cafe:4})[kind]);
+    return '';
   }
   function interaction(){
     if(work.active>=0)return;
     const v=venues.current;
     if(v) {
 
+      if(v.kind==='home' && player.pos.x>venues.bedX && Math.hypot(player.pos.x-venues.bedX-1.36,player.pos.z-.48)<1.63)
+        return ['Cama',services.home,()=>begin(true)];
+      if(venues.plate){
+        const {x,z}=venues.plate;
+        const mall=v.kind==='mall';
+        if(Math.hypot(x-player.pos.x,z-player.pos.z)<2.15 && (mall?player.pos.x>x:player.pos.z>z))
+          return [mall?'Praça de alimentação':v.name,mall?'Lanche • 3':services[v.kind],()=>begin(false,({market:3,gym:4,pizza:5,cafe:4,mall:3})[v.kind])];
+      }
       if(v.kind==='mall'&&Math.abs(player.pos.x)>3 && Math.abs(player.pos.z)<3){
-        if(player.pos.x<0)return ['Praça de alimentação','Lanche • 3',()=>message(eat(3))];
+        if(player.pos.x<0)return;
         const tech=[1,2,3,4].find(i=>!data.items.includes(i));
         if(tech!=null)return ['Loja de tecnologia',furniture[tech].join(' • '),()=>message(profile.buy(tech))];
       }
@@ -103,6 +158,7 @@ export function createCityLife(ctx) {
         if(next>=0)return ['Loja do lar',furniture[next].join(' • '),()=>message(profile.buy(next))];
       }
       if(player.pos.z>3.8)return ['Rua','Sair',()=>venues.exit()];
+      if(v.kind==='home'||(venues.plate&&v.kind!=='mall'))return;
       if(player.pos.z<(v.kind==='subway'?-25.3:-1.3) && Math.abs(player.pos.x)<2.5)return [v.name,services[v.kind],()=>message(visit(v))];
       return;
     }
@@ -112,11 +168,6 @@ export function createCityLife(ctx) {
       if(!data.visits.includes(entry.name)){data.visits.push(entry.name);profile.save();}
       venues.enter(entry);pin=null;
     }];
-    if(invite&&player.pos.distanceToSquared(date.position)<6)return [invite,'Encontrar',()=>{
-      data.friends[invite]=(data.friends[invite]||0)+1;
-      profile.message(invite+' • Adorei o passeio! Da próxima vez, traz pizza.');
-      capture(true);invite='';pin=null;message('Encontro concluído • selfie salva');
-    }];
     const npc=city.neighbor?.();
     if(npc&&!wallet.closest()&&!jobs.nearby()&&!ctx.climbs.some(c=>Math.hypot(c.foot[0]-player.pos.x,c.foot[2]-player.pos.z)<1.8))return [npc.name,'Conversar',()=>{
       const count=data.friends[npc.name]||0;
@@ -125,26 +176,42 @@ export function createCityLife(ctx) {
     }];
   }
   return {
-    venues,profile,wallet,player,plan,work,guide,accept,eat,publish,capture,district,
-    get target(){return work.target||pin?.at;},
-    meet(name){invite=name;profile.message(name+' • Te espero na praça do Centro.');return guide(name,park);},
+    dates,get delivery(){return Math.ceil(delivery);},
+    cancelOrder(){delivery=0;return 'Pedido cancelado';},
+    swapPhoto(i){
+      const {photo,caption,shared}=data;
+      Object.assign(data,data.album[i]);
+      data.album[i]={photo,caption,shared};profile.save();return data.caption;
+    },
+    actions,venues,profile,wallet,player,plan,work,guide,accept,eat,publish,capture,district,
+    get target(){return dates.target||work.target||pin?.at;},
+    meet(name){
+      if(dates.active||delivery||actions.busy||work.active>=0)return 'Termine a atividade atual.';
+      if(venues.current||player.driving||player.swimming)return 'Vá para a rua a pé.';
+      pin=null;
+      return dates.invite(name);
+    },
     ride(v){
       if(player.driving||player.swimming)return 'Volte a pé para embarcar.';
-      if(work.active>=0)return 'Termine seu turno.';
+      if(work.active>=0||dates.active||delivery)return 'Termine a atividade atual.';
       if(!wallet.spend(3,'Ônibus • '+v.name))return 'Saldo insuficiente.';
       venues.exit();
       const hp=player.hp;ctx.placePlayer(v.at);player.hp=hp;pin=null;
       clock.seconds+=8;
       return 'Desembarque • '+v.name;
     },
-    reset(){venues.exit();work.cancel();invite='';pin=null;},
+    reset(){actions.reset();venues.exit();work.reset();dates.cancel();delivery=0;pin=null;},
     interact(){
+      if(actions.busy)return true;
+      if(dates.active)return dates.interact();
       if(work.interact())return true;
       const action=interaction();
       if(action){action[2]();return true;}
       return Boolean(venues.current||work.driving);
     },
     step(dt){
+      deliver(dt);dates.step(dt);
+      actions.step(dt);
       work.step(dt);
       elapsed+=dt;timer+=dt;
       if(timer>74){
@@ -154,17 +221,20 @@ export function createCityLife(ctx) {
         message('ZapZap • '+careers[i][1]);
       }
       city.routine?.(clock.seconds,data.fans,work.active>=0?work.active:data.outfit??-1,ctx.enemies.liveCount>0);
-      if(pin&&!invite&&player.pos.distanceToSquared(pinPoint.fromArray(pin.at))<2)pin=null;
+      if(pin&&player.pos.distanceToSquared(pinPoint.fromArray(pin.at))<2)pin=null;
     },
     draw(now,dt,visible){
       venues.update(dt,visible);
-      date.visible=Boolean(invite&&visible&&!venues.current);
+      actions.draw();
+
       work.draw(now,visible,dt);
+      if(dates.active)return dates.draw(now,visible,dt);
       if(!visible||work.active>=0)return;
       const v=venues.current;
       if(!v&&pin)mission.guideTo(pin.at,now);
-      hud.objective({chapter:district(),title:v?.name||pin?.name||'Cidade Viva',count:null,progress:null,seconds:null,
-        hint:v?(v.kind==='mall'?'Lanches à esquerda • tecnologia à direita • móveis ao fundo':'Balcão ao fundo • saída no tapete verde'):pin?'Siga a seta • Esc para abrir o GPS':'Esc • Celular, empregos e moradia. Explore os anéis dourados.'});
+      hud.objective({chapter:district(),title:delivery?'iFome • '+Math.ceil(delivery)+' s':v?.name||pin?.name||'Cidade Viva',count:null,progress:null,seconds:null,
+        hint:actions.busy?(actions.sleeping?'Descansando…':'Hora do lanche…'):v?(v.kind==='home'?'Durma na cama à esquerda • saída no tapete verde':v.kind==='mall'?'Lanches à esquerda • tecnologia à direita • móveis ao fundo':'Balcão ao fundo • saída no tapete verde'):pin?'Siga a seta • Esc para abrir o GPS':'Esc • Celular, empregos e moradia. Explore os anéis dourados.'});
+      if(actions.busy){hud.interact(null);return;}
       const a=interaction();
       if(a)hud.interact(a[0],controls.code('interact'),a[1]);
     },

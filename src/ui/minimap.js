@@ -47,7 +47,7 @@ function atlas(plan,climbs) {
   return {map,ox,oz};
 }
 
-export function createMinimap({plan,climbs,life,player,enemies,jobs,mission,view}) {
+export function createMinimap({patrols=[],plan,climbs,life,player,enemies,jobs,mission,view}) {
   const panel=document.getElementById('radar');
   const canvas=panel.querySelector('canvas');
   const ctx=canvas.getContext('2d',{alpha:false});
@@ -87,7 +87,7 @@ export function createMinimap({plan,climbs,life,player,enemies,jobs,mission,view
     last=now;
     const yaw=view.yaw;
     const {x,z}=player.pos;
-    const zoom=tutorial?3.5:life.work.driving?1.45:2.45;
+    const zoom=tutorial?3.5:player.driving?1.26:life.work.driving?1.45:2.45;
     ctx.setTransform(1,0,0,1,extent,extent);
     ctx.imageSmoothingEnabled=false;
     ctx.save();ctx.rotate(yaw);
@@ -114,6 +114,26 @@ export function createMinimap({plan,climbs,life,player,enemies,jobs,mission,view
       ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(u,v);
       ctx.setLineDash([4,5]);ctx.lineWidth=3;ctx.strokeStyle='#ffdf57';ctx.stroke();ctx.setLineDash([]);
       symbol(u,v,'#ffdf57','target');
+    }
+    for(const {group,block} of patrols){
+      if(!group.visible || tutorial)continue;
+      const [u,v]=edgePoint(...local(group.position.x,group.position.z),86);
+      // Keep close threats outside Chico's arrow even during a collision.
+      const distance=Math.hypot(u,v);
+      const offset=distance>0?Math.max(1,16/distance+.8):1;
+      ctx.save();
+      ctx.translate(u*offset,v*offset);
+      ctx.rotate(yaw+Math.PI-group.rotation.y);
+      if(block){
+        shape([[-5,-11],[5,-11],[5,11],[-5,11]],'#ffc443');
+        ctx.fillStyle=ink;
+        for(const y of [-7,1])ctx.fillRect(-5,y,10,4);
+      }else{
+        shape([[0,-10],[7,-4],[7,8],[-7,8],[-7,-4]],'#ff3855');
+        ctx.fillStyle='#fff1df';
+        ctx.fillRect(-4,-4,8,4);
+      }
+      ctx.restore();
     }
     ctx.save();
     ctx.rotate(yaw+Math.PI-player.yaw);

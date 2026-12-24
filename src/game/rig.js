@@ -1,3 +1,4 @@
+import { defaults, caneGeometry, rifleGeometry, sheetGeometry, sheetMaterial, villains } from './sheet-models';
 import { enemyPose } from './enemy-performance';
 import { finishCharacter } from './model-finish';
 import * as THREE from 'three';
@@ -14,6 +15,7 @@ import { createUniformSource, uniformKinds } from './hooded-rig';
 const V3 = THREE.Vector3;
 
 const V0 = new V3();
+const batonHeading=new THREE.Quaternion();
 const eb = (x) => {
   x = clamp(x, 0, 1);
   return 1 + 2.5 * Math.pow(x - 1, 3) + 1.5 * Math.pow(x - 1, 2);
@@ -344,22 +346,53 @@ export function animRig(m, s, rdt) {
   }
   if(md==='free' && !s.air){
     if(m.kind==='guard'){
-      T.lsz=.29; T.rsz=-.29;
+      T.lsz=.055; T.rsz=-.055;
       T.lex-=.39; T.rex-=.39;
       T.hx+=.07;
       T.ty*=.65;
     }else if(m.kind==='pursuer'){
-      T.hx+=.16+.1*run; T.hd-=.17;
-      T.lex-=.54; T.rex-=.54;
+      T.hx+=.03+.1*run; T.hd-=.04;
+      T.lex-=.12+.37*run; T.rex-=.12+.37*run;
       T.ty+=.23*(1-run);
-      T.rsx-=.43*(1-run);
-      T.lsx+=.37*(1-run);
+      T.rsx-=.12*(1-run);
+      T.lsx+=.09*(1-run);
     }else if(m.kind==='gunner'){
       T.rsx=-.48+w*.19*run;
       T.rex=-1.33;
       T.rsz=-.32;
       T.ty-=.15*(1-run);
     }
+  }
+  if(md==='free' && !s.air && (m.style || villains.includes(m.kind))){
+    if(m.kind!=='gunner'){
+      const stance=m.kind==='guard'?.03:m.kind==='levi'?.04:m.kind==='pursuer'?.013:.066;
+      T.lsz=stance; T.rsz=-stance;
+    }
+    const breath=Math.sin(tt*2.6+m.side)*.024*(1-run);
+    T.hx+=breath;
+    T.hd-=breath*.7;
+    T.rsx+=breath;
+    T.lsx-=breath;
+    if(m.style && m.style!=='elder')T.hx-=.12*run;
+  }
+  if(m.style==='elder' && md==='free'){
+    T.hx+=.12;
+    T.rsz=0; T.rsx=-.12+.22*w*run;
+    T.rex=-.45+.15*w*run;
+  }
+  if((m.kind==='matos'||m.date) && s.greeting){
+    T.lsz=1.56+Math.sin(tt*9)*.17;
+    T.lex=-.55;
+    T.headRoll=.1;
+  }
+  if(m.kind==='besouro' && md==='free'){
+    T.hx*=.45;
+    T.rsx=-.15-w*.32*run;
+    T.rex=-.39-.23*run;
+    T.rsz=-.13;
+    T.lsz=.23;
+    T.lex=-.56;
+    T.headRoll=-.07;
   }
   if(s.combat) enemyPose(T,s.combat);
   if(s.swimming){
@@ -391,6 +424,7 @@ export function animRig(m, s, rdt) {
   ap(m.sL, 'x', T.lsx);
   ap(m.sL, 'z', T.lsz);
   ap(m.eL, 'x', T.lex);
+  if(m.kind==='matos'||m.date)ap(m.eL,'z',s.greeting?1.01+.26*Math.sin(tt*9):0);
   ap(m.sR, 'x', T.rsx);
   ap(m.sR, 'z', T.rsz);
   ap(m.eR, 'x', T.rex);
@@ -424,7 +458,44 @@ export function animRig(m, s, rdt) {
       alignGrip(m, s.gripEdge, grip);
     }
   }
+  if((m.style || villains.includes(m.kind)) && !s.air && !s.carried && (md==='free'||md==='dash')){
+    // Align the lower sole to the ground after blending, including crouched attacks.
+    const foot=Math.min(soleHeight(m.hpL,m.knL),soleHeight(m.hpR,m.knR));
+    m.hips.position.y=-foot;
+    if(m.cane){
+      const tip=m.cane;
+      tip.rotation.x=-(m.torso.rotation.x+m.sR.rotation.x+m.eR.rotation.x);
+      m.g.worldToLocal(tip.getWorldPosition(wristTarget));
+      tip.scale.y=Math.max(.1,wristTarget.y/.34);
+    }
+  }
+  if(m.baton){
+    const stick=m.baton;
+    // Counter the wrist in actor space, then sweep through the actual hit window.
+    m.g.worldToLocal(stick.getWorldPosition(wristTarget));
+    m.hdR.getWorldQuaternion(stick.quaternion).invert().multiply(m.g.getWorldQuaternion(batonHeading));
+    const attack=s.combat;
+    let swing=0;
+    if(attack?.pattern){
+      const time=attack.t-attack.wind;
+      const up=es(attack.t/attack.wind);
+      const down=1-es((time-.04)/.42);
+      swing=up*down*(attack.pattern==='hook'?1.62:1.17);
+    }
+    stick.rotateX(-swing-run*.5);
+    stick.rotateZ(-.08-swing*.18);
+    stick.scale.y=clamp(wristTarget.y/(.369*Math.max(.1,Math.cos(swing+run*.5))),.1,1.08);
+    stick.visible=md!=='dead';
+  }
+  if(m.rifle)aimRifle(m,s.combat,k);
   if (m.sw) trailStep(m, !!s.trail && s.at?.id !== 'slide-kick', s.col || [0.3, 0.75, 1]);
+}
+
+function soleHeight(hip,knee){
+  const a=hip.rotation.x,b=a+knee.rotation.x;
+  const end=b>0?.147:-.075;
+  return hip.position.y+knee.position.y*Math.cos(a)-knee.position.z*Math.sin(a)
+    -(hip.position.y+knee.position.y+.36)*Math.cos(b)-(end-.012)*Math.sin(b);
 }
 
 const shoulderPoint = new V3(), elbowPoint = new V3(), wristPoint = new V3(), wristTarget = new V3();
@@ -448,13 +519,33 @@ export function reachForDriver(rig,point,amount){
   alignGrip(rig,point,amount,true);
 }
 
-function alignGrip(rig, edge, amount, pulling=false) {
+function aimRifle(m,combat,k){
+  const gun=m.rifle;
+  const aiming=combat && ['burst','bolt','volley'].includes(combat.pattern);
+  const t=aiming?combat.t-combat.wind:0;
+  const aim=aiming?es(combat.t/combat.wind)*(1-es((t-.4)/.31)):0;
+  const recoil=aiming && t>0?Math.sin(Math.PI*es((t% .18)/.18))*aim:0;
+  gun.position.lerp(wristTarget.set(-.075+.027*aim,.058+.072*aim,.19-.053*aim-.027*recoil),k);
+  gun.rotation.y+=(1.61*(1-aim)-m.torso.rotation.y*aim-gun.rotation.y)*k;
+  gun.rotation.x+=(.54*(1-aim)-(m.torso.rotation.x+Math.asin(combat?.direction?.y??0))*aim-.18*recoil-gun.rotation.x)*k;
+  m.savedArms=[m.sL,m.sR,m.eL,m.eR].map(joint=>[joint,joint.quaternion.clone()]);
+  alignGrip(m,null,1,false,gun);
+}
+
+export function holdMeal(rig,point,amount,width){
+  rig.savedArms=[rig.sL,rig.sR,rig.eL,rig.eR].map(joint=>[joint,joint.quaternion.clone()]);
+  alignGrip(rig,point,amount,true,null,width);
+}
+
+function alignGrip(rig, edge, amount, pulling=false, gun=null,mealWidth=0) {
   const yaw = rig.g.rotation.y;
   alongGrip.set(Math.cos(yaw), 0, -Math.sin(yaw));
   facingGrip.set(Math.sin(yaw), 0, Math.cos(yaw));
   for (const [shoulder, elbow, wrist, sign] of rig.gripArms) {
-    wristTarget.copy(edge).addScaledVector(alongGrip, sign * .22).addScaledVector(facingGrip, -.097);
-    wristTarget.y -= .09;
+    if(gun)gun.localToWorld(wristTarget.set(0,sign>0?.017:0,sign>0?.127:0));
+    else if(mealWidth)wristTarget.copy(edge).addScaledVector(alongGrip,sign*mealWidth).addScaledVector(facingGrip,-.068);
+    else wristTarget.copy(edge).addScaledVector(alongGrip, sign * .22).addScaledVector(facingGrip, -.097);
+    if(!gun && !mealWidth)wristTarget.y -= .09;
     shoulder.getWorldPosition(shoulderPoint);
     elbow.getWorldPosition(elbowPoint);
     wrist.getWorldPosition(wristPoint);
@@ -463,7 +554,7 @@ function alignGrip(rig, edge, amount, pulling=false) {
     const length = clamp(reach.length(), Math.abs(a - b) + .001, a + b - .001);
     reach.normalize();
     pole.copy(alongGrip).multiplyScalar(sign).addScaledVector(facingGrip, -.45);
-    if(pulling)pole.y=-1.2;
+    if(pulling || gun)pole.y=-1.2;
     pole.addScaledVector(reach, -pole.dot(reach)).normalize();
     const along = (a*a + length*length - b*b) / (2*length);
     bendPoint.copy(shoulderPoint).addScaledVector(reach, along)
@@ -488,13 +579,17 @@ export function prepareCast() {
       const actors = new Map([...ensemble.scene.children, ...civilians.scene.children].map((actor) => [actor.name, actor]));
       const hero=model.scene.getObjectByName('chico');
       if(!hero?.getObjectByProperty('isSkinnedMesh',true)) throw new Error('Modelo articulado do Chico ausente');
+      actors.delete('lia');
       actors.set('chico',hero);
       actors.set('levi', bindLevi(levi.scene.getObjectByProperty('isMesh', true)));
       for (const kind of uniformKinds) actors.set(kind, createUniformSource(actors,kind));
       for (const [kind,root] of actors) {
         root.traverse((object) => {
           if (!object.isMesh) return;
-          if (object.isSkinnedMesh && kind!=='chico') finishCharacter(object,kind);
+          if(defaults[kind] && object.isSkinnedMesh){
+            object.geometry=sheetGeometry(defaults[kind]);
+            object.material=sheetMaterial();
+          }else if(object.isSkinnedMesh && kind!=='chico')finishCharacter(object,kind);
           object.geometry.userData.cast = true;
         });
       }
@@ -507,7 +602,7 @@ export function prepareCast() {
   return cast;
 }
 
-export function createCastRig(assets, kind, scale = HERO_SC, scene = null) {
+export function createCastRig(assets, kind, scale = HERO_SC, scene = null, pedestrian = false) {
   const source = assets.get(kind);
   if (!source) throw new Error(`Personagem ausente do elenco: ${kind}`);
   const root = clone(source);
@@ -516,13 +611,30 @@ export function createCastRig(assets, kind, scale = HERO_SC, scene = null) {
   if (bones?.length !== 13) throw new Error(`Esqueleto inválido: ${kind}`);
   const [hips, torso, head, sL, eL, sR, eR, hpL, knL, hpR, knR, hdL, hdR] = bones;
 
-  if(kind==='guard')head.scale.setScalar(.87);
-  if(kind==='pursuer')head.scale.setScalar(.81);
-  if(kind==='gunner')head.scale.setScalar(.92);
+  const illustrated=pedestrian || defaults[kind] || villains.includes(kind);
+  if(illustrated){
+    const boss=kind==='levi',guard=kind==='guard',runner=kind==='pursuer';
+    torso.position.y+=.054;
+    head.position.y=boss?.245:.22;
+    for(const [shoulder,elbow,hand,hip,knee,sign] of [[sL,eL,hdL,hpL,knL,1],[sR,eR,hdR,hpR,knR,-1]]){
+      const arm=guard?.207:boss?.158:runner?.119:.13;
+      const hinge=guard?.232:boss?.185:runner?.143:.156;
+      const fist=guard?.27:boss?.214:runner?.171:.196;
+      shoulder.position.set(arm*sign,.65-torso.position.y-.36,0);
+      elbow.position.set((hinge-arm)*sign,-.1,0);
+      hand.position.set((fist-hinge)*sign,-.209,.012);
+      hip.position.y=.024;
+      knee.position.y=-.171;
+      knee.position.x+=sign*(boss?.03:guard?.025:runner?.02:.011);
+    }
+    root.updateMatrixWorld(true);
+    mesh.skeleton.boneInverses=[];
+    mesh.skeleton.calculateInverses();
+  }
 
   const multiMaterial = Array.isArray(mesh.material);
   const surfaces = multiMaterial ? mesh.material : [mesh.material];
-  const mats = surfaces.map((surface) => {
+  const mats = illustrated ? [sheetMaterial()] : surfaces.map((surface) => {
     const instance = surface.clone();
     if (instance.map) {
       instance.map = instance.map.clone();
@@ -536,7 +648,7 @@ export function createCastRig(assets, kind, scale = HERO_SC, scene = null) {
       instance.emissive.setHex(0xffeddf);
       instance.emissiveIntensity=.27;
     }
-    if (instance.isMeshStandardMaterial) {
+    if (instance.isMeshStandardMaterial && !villains.includes(kind) && !defaults[kind]) {
       instance.roughness=kind==='levi'?.48:.65;
       instance.onBeforeCompile=shader=>{
         shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>', `
@@ -561,6 +673,8 @@ export function createCastRig(assets, kind, scale = HERO_SC, scene = null) {
   g.scale.setScalar(scale);
   if (scene) scene.add(g);
   const hero = kind === 'chico';
+  const style=pedestrian?null:defaults[kind];
+  if(style)g.userData.solidPerson=true;
   let phone;
   if (hero) {
     if(!mesh.material.map)head.scale.setScalar(.91);
@@ -574,6 +688,19 @@ export function createCastRig(assets, kind, scale = HERO_SC, scene = null) {
     phone.rotation.x = 0.42;
     phone.visible = false;
     hdR.add(phone);
+  }
+  let rifle,baton;
+  if(kind==='besouro'){
+    baton=new THREE.Mesh(caneGeometry(),sheetMaterial());
+    baton.position.set(.008,-.012,.01);
+    hdR.add(baton);
+  }
+  if(kind==='gunner'){
+    rifle=new THREE.Mesh(rifleGeometry(),sheetMaterial());
+    rifle.rotation.order='YXZ';
+    rifle.rotation.y=1.41;
+    rifle.position.set(-.086,.055,.176);
+    torso.add(rifle);
   }
   const tr = hero && scene ? mkTrail(scene) : null;
   return {
@@ -592,7 +719,8 @@ export function createCastRig(assets, kind, scale = HERO_SC, scene = null) {
     knR,
     hdL,
     hdR,
-    gripArms: hero ? [[sL, eL, hdL, 1], [sR, eR, hdR, -1]] : null,
+    rifle,baton,style,
+    gripArms: hero || rifle ? [[sL, eL, hdL, 1], [sR, eR, hdR, -1]] : null,
     phone,
     kind,
     sw: tr ? hdR : null,

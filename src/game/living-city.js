@@ -215,7 +215,7 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
     rig.g.name='sidewalk-pedestrian';
     rig.g.userData.civilian=spec.model;
     rig.g.userData.district=district;
-    const showMood=spec.model==='menino'?createFace(rig.head):null;
+    const showMood=rig.style==='boy'?createFace(rig.head):null;
     const target=(start+1)%points.length;
     rig.g.position.copy(points[start]).lerp(points[target],.16+random()*.61);
     return {rig,points,hp:22,panic:0,next:target,dir:1,phase:'Walking',wait:0,pace:spec.speed,speed:0,
@@ -523,7 +523,10 @@ export function createLivingCity({ scene, cast, player, settings, physics, audio
             const onCurb = clamp((Math.abs(candidate.z - cityCrossing.z) - cityCrossing.halfRoad) / .45, 0, 1);
             candidate.y = .017 + (p2.y - .017) * onCurb;
           }
-          if (!physics.unobstructed(p, candidate, 0.6)) {
+          const blockedByChico=!player.driving && Math.abs(candidate.y-player.pos.y)<1.45 &&
+            Math.hypot(candidate.x-player.pos.x,candidate.z-player.pos.z)<player.r+rig.g.scale.x*.18+.04 &&
+            candidate.distanceToSquared(player.pos)<nearby;
+          if (blockedByChico || !physics.unobstructed(p, candidate, 0.6)) {
             if (!body.crossingStarted) {
               body.next = body.loop ? (body.next - body.dir + points.length) % points.length
                 : clamp(body.next - body.dir, 0, points.length - 1);

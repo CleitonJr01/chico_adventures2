@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 291">
+  <defs>
+    <path id="c" d="M93 62 60 65 60 41Q60 30 49 30T38 42L37 113Q37 127 49 126T61 112L61 88 94 86 94 119Q94 157 46 157 3 157 3 118L4 42Q4 0 49 0 93 0 93 40Z"/>
+    <path id="h" d="M2 3 37 1 36 61 57 60 58 0 94 1 92 154 56 155 57 92 35 92 35 155 0 155Z"/>
+    <path id="i" d="M3 1 41 0 39 156 0 155Z"/>
+    <path id="o" fill-rule="evenodd" d="M4 39Q5 0 52 0T99 41L98 116Q97 157 50 157T3 116ZM39 41 38 115Q38 127 51 127T63 115L64 41Q64 29 52 29T39 41Z"/>
+    <g id="top">
+      <use href="#c" transform="rotate(-3 50 80)"/>
+      <use href="#h" transform="translate(105 1) rotate(1 40 80)"/>
+      <use href="#i" transform="translate(212 -1) rotate(-2 20 80)"/>
+      <use href="#c" transform="translate(263 1)"/>
+      <use href="#o" transform="translate(364 0) rotate(3 50 80)"/>
+    </g>
+    <g id="bottom">
+      <use href="#o"/>
+      <path fill-rule="evenodd" d="M112 2H161Q205 2 205 42 205 73 185 80L207 155H170L153 91H147V155H112ZM147 30V64H157Q171 64 171 46 171 30 157 30Z"/>
+      <use href="#i" x="218"/>
+      <path d="M367 56H332V39Q332 29 320 29T308 40V117Q308 129 321 129T334 116V97H320V71H368V155H345L342 145Q336 157 311 157 272 157 272 118L273 40Q273 0 320 0T367 41Z"/>
+      <path d="M382 1H461V31H417V61H452V90H417V124H463V155H381Z"/>
+      <path d="M475 2H509L542 82 540 1H572L570 155H538L506 80 507 155H474Z"/>
+      <path d="M678 50H643V40Q643 28 632 28T621 40C621 64 680 68 680 114Q680 157 632 157T585 117V105H620V116Q620 129 632 129T644 116C644 91 585 86 585 43Q585 0 632 0T678 41Z"/>
+    </g>
+    <g id="logo"><use href="#top"/><use href="#bottom" transform="translate(6 167) scale(.67 .55)"/></g>
+  </defs>
+  <g transform="translate(24 10) skewX(-2)" stroke-linejoin="round" stroke="#100523" paint-order="stroke">
+    <use href="#logo" fill="#100523" transform="translate(1 10)" stroke-width="18"/>
+    <use href="#top" fill="#fff9eb" stroke-width="15"/>
+    <use href="#bottom" transform="translate(6 167) scale(.67 .55)" stroke-width="19" fill="#ccabff"/>
+  </g>
+</svg>

@@ -125,6 +125,7 @@ export function createDeliveries({scene,player,controls,physics,hud,audio,fx,pla
   }
   return {
     reset,routes,get active(){return routes.indexOf(job);},get target(){return job?target.toArray():null;},
+    get status(){return job&&{label:job.stops[done].name+' • '+attempts+' lançamentos',step:done+1,total:job.stops.length,seconds:Math.ceil(left)};},
     nearby,
     start() {
       const route=nearby();
@@ -166,7 +167,7 @@ export function createDeliveries({scene,player,controls,physics,hud,audio,fx,pla
       flight=null;
       if(!hit) { hud.message('ERROU • APROXIME-SE E VIRE PARA O ALVO'); audio.play('back'); return; }
       fx.burst(target.x,target.y,target.z,12,fx.SM2);
-      hud.message('ENTREGA CERTA!');
+      hud.message('Entrega certa • '+Math.round(100*(done+1)/attempts)+'% de precisão');
       if(++done===job.stops.length) return finish();
       audio.play('checkpoint');
       target.fromArray(job.stops[done].at);
@@ -193,8 +194,14 @@ export function createDeliveries({scene,player,controls,physics,hud,audio,fx,pla
         dots.material.color.setHex(previous.distanceTo(target)<.49?0x60ffad:0xffda51);
       }
       mission.guideTo([target.x,target.y-1,target.z],now);
+      const high=target.y-player.pos.y>3.5;
+      const key=controls.code('item').replace('Key','');
+      const hint=high?(job.stops[done].type==='balcony'?
+        'Sacada • pule duas vezes e lance no alto com '+key:
+        'Suba pela escada e mire no aro da laje'):
+        'Vire para o aro • '+key+' / ↓ para lançar • Verde indica alcance';
       hud.objective({chapter:job.name,title:job.stops[done].name,progress:`${done}/${job.stops.length} · faltam ${job.stops.length-done}`,
-        seconds:left,count:null,hint:`Vire para o aro • ${controls.code('item').replace('Key','')} / ↓ no controle para lançar • Verde indica alcance`});
+        seconds:left,count:null,hint});
     },
   };
 }

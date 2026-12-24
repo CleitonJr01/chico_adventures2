@@ -13,20 +13,20 @@ const squads = [
   ['pursuer','pursuer','guard'],
   ['pursuer','pursuer','guard','gunner'],
   ['pursuer','pursuer','guard','gunner','pursuer','gunner'],
-  ['levi','pursuer','pursuer','guard','gunner','pursuer','gunner','guard'],
+  ['besouro','pursuer','pursuer','guard','gunner','pursuer','gunner','guard'],
 ];
 
 export function createWanted({player,physics,enemies,controller,hud,audio,radius,chase}) {
   const point=new Vector3(), lastSeen=new Vector3();
   let heat=0, unseen=0, searchStart=0, scan=0, dispatch=0, angle=0, spotted=false;
-  let leviHealth=null;
+  let besouroHealth=null;
   let level=0, delay=0, lastReason='';
   const hunters=()=>enemies.filter(e=>e.active && e.hunter);
   function clear() {
     heat=level=delay=unseen=searchStart=scan=dispatch=0;
     chase?.clear();
     lastReason='';
-    leviHealth=null;
+    besouroHealth=null;
     spotted=false;
     for(const unit of hunters())controller.retire(unit);
   }
@@ -50,7 +50,7 @@ export function createWanted({player,physics,enemies,controller,hud,audio,radius
       lastSeen.copy(player.pos);
     }
     audio.play('alarm');
-    hud.message(level===5?'CINCO ESTRELAS • LEVI VEM ATRÁS DE VOCÊ':lastReason+' • '+'★'.repeat(level));
+    hud.message(level===5?'CINCO ESTRELAS • BESOURO VEM ATRÁS DE VOCÊ':lastReason+' • '+'★'.repeat(level));
   }
   function entry(units) {
     // Probe walkable ground around Chico. Prefer the flank behind his movement.
@@ -82,7 +82,7 @@ export function createWanted({player,physics,enemies,controller,hud,audio,radius
     scan=.2;
     const units=hunters();
     for(const unit of units){
-      if(unit.hp>0 || unit.kind==='levi' || unit.defeatReported)continue;
+      if(unit.hp>0 || unit.kind==='besouro' || unit.defeatReported)continue;
       unit.defeatReported=true;
       report(1,'CAPANGA DERROTADO');
     }
@@ -90,9 +90,9 @@ export function createWanted({player,physics,enemies,controller,hud,audio,radius
     spotted=chase?.seesPlayer()??false;
     for(const unit of units){
       if(unit.hp<=0){
-        if(unit.kind==='levi'){
+        if(unit.kind==='besouro'){
           clear();
-          hud.message('LEVI DERROTADO • PERSEGUIÇÃO ENCERRADA');
+          hud.message('BESOURO DERROTADO • PERSEGUIÇÃO ENCERRADA');
           audio.play('checkpoint');
           return;
         }
@@ -102,7 +102,7 @@ export function createWanted({player,physics,enemies,controller,hud,audio,radius
       const slot=missing.indexOf(unit.kind);
       const distance=unit.pos.distanceToSquared(player.pos);
       if(slot<0 || !outdoors || distance>48**2){
-        if(unit.kind==='levi')leviHealth=unit.hp;
+        if(unit.kind==='besouro')besouroHealth=unit.hp;
         controller.retire(unit);
         continue;
       }
@@ -125,14 +125,14 @@ export function createWanted({player,physics,enemies,controller,hud,audio,radius
       return;
     }
     if(!outdoors || !missing.length || dispatch>0 || unseen>3)return;
-    if(player.driving && chase?.active && missing[0]!=='levi')return;
+    if(player.driving && chase?.active && missing[0]!=='besouro')return;
     const spawn=chase?.exitPoint(units)??entry(units);
     if(!spawn)return;
     const unit=controller.deploy(missing[0],spawn,lastSeen);
     dispatch=.65;
-    if(unit.kind==='levi'){
-      if(leviHealth!==null)unit.hp=leviHealth;
-      hud.message('LEVI FERAS ENTROU NA PERSEGUIÇÃO');
+    if(unit.kind==='besouro'){
+      if(besouroHealth!==null)unit.hp=besouroHealth;
+      hud.message('BESOURO • O BRAÇO DIREITO DE LEVI CHEGOU');
     }
   }
   return {report,step,clear,get stars(){return level;},

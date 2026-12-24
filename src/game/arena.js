@@ -91,9 +91,9 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
     cast,
     rosterKinds,
   });
-  const chase=layout.cityPlan ? createCarChase({player,physics,city,bounds:layout.cityPlan.bounds,damage:amount=>drive.damage(amount)}):null;
+  const chase=layout.cityPlan ? createCarChase({player,physics,city,bounds:layout.cityPlan.bounds,streets:layout.cityPlan.streets,notify:text=>hud.message(text),damage:amount=>drive.damage(amount)}):null;
   const wanted=createWanted({chase,player,physics,enemies,controller:enemyController,hud,audio,radius:layout.radius});
-  physics.register(player, 1.7);
+  physics.register(player, 1.7, true);
   const parkour = createParkourInteractions({
     plan: layout.cityPlan, scene, player, launch: playerController.launch, controls, hud, style, audio,
   });
@@ -149,7 +149,11 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
   physics.streetProps(scene.userData.obstacles,scene.userData.shakeTree);
   const river=createRiver(scene,physics,fx);
   const drive=createStreetDrive({...context,scene,cast,city,life,playerController});
-  const radar=createMinimap({plan:layout.cityPlan,climbs:layout.climbs,player,life,enemies,jobs,mission,view:cameraController.view});
+  const radar=createMinimap({patrols:chase?.markers,plan:layout.cityPlan,climbs:layout.climbs,player,life,enemies,jobs,mission,view:cameraController.view});
+
+  // Shopkeepers, the guide and job actors do not belong to the walking crowd.
+  const residents=[];
+  scene.traverse(node=>{if(node.userData.solidPerson)residents.push(node);});
 
   function rememberPositions() {
     player.previous.copy(player.pos);
@@ -197,11 +201,12 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
     }
     player.swimming=wet;
     const riding=player.driving;
+    physics.syncPeople(enemies,outdoors ? city.walkers : [],!riding && !life.work.driving,residents);
     if(outdoors)drive.step(dt);
     if(!riding){
       if(wet)river.swim(dt,player,controls,cameraController.view.yaw);
       else if(life.work.driving)life.work.drive(dt);
-      else playerController.step(dt);
+      else if(!life.actions.busy)playerController.step(dt);
     }
     if (outdoors && !riding && !wet && !life.work.driving) parkour.step(dt);
     if(!prologue?.active)wanted.step(dt,outdoors);
@@ -232,7 +237,7 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
       if (prologue?.running) hud.interact(null);
       const climb = playerController.nearbyClimb();
       const shop = exploring && attractions?.closest();
-      const job = exploring && life.work.active<0 && jobs?.nearby();
+      const job = exploring && !life.dates.active && !life.delivery && life.work.active<0 && jobs?.nearby();
       if (climb) hud.interact(climb.label, controls.code('interact'), 'Subir');
       else if (job) hud.interact(job.name,controls.code('interact'),'Entregar',job.seconds+' s • 3 destinos');
       else if (shop) hud.interact(shop.name, controls.code('interact'), 'Comprar em', shop.style);
@@ -269,7 +274,13 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
   }
 
   function visitShop(shop) {
-    const offer = attractions.offer(shop);
+    const offer = attractions.offer(shop,order=>{
+      if(player.grounded && player.st==='free'){
+        controls.clear();
+        playerController.clear();
+        life.actions.start(false,order);
+      }
+    });
     const key = controls.code('interact').replace(/^Key/, '');
     hud.dialog([{ speaker: offer.speaker, role: offer.role, text: offer.text,
       offer: { label: offer.label + ' · ' + key + ' / X', select: offer.select } }]);
@@ -292,7 +303,7 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
     advanceEscape: () => prologue?.advancePrompt(),
     get life(){return prologue?.active?null:life;},
     get period() { return period; },
-    get cinematic() { return Boolean(prologue?.cinematic); },
+    get cinematic() { return Boolean(prologue?.cinematic || life.actions.busy); },
     present(mode) {
       if (prologue?.active) prologue.stop();
       wanted.clear();
@@ -340,6 +351,7 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
       audio.focusMusic(false);
     },
     press(action) {
+      if(life.actions.busy)return;
       if(player.driving){if(action==='interact')drive.interact();return;}
       if(player.swimming){
         if(action==='jump'){player.vel.y=11;player.swimming=false;player.grounded=false;audio.play('jump');}
@@ -349,11 +361,11 @@ export async function createArena({ controls, audio, hud, renderer, cityClock, s
       if (prologue?.running && action === 'interact') { playerController.interactClimb(); return; }
       if (prologue?.cinematic || (prologue?.active && action === 'interact')) return;
       if (action === 'interact') {
-        const handled = (!prologue?.active && (drive.interact() || life.interact())) || playerController.interactClimb() || (life.work.active<0 && jobs?.start()) || parkour.interact();
+        const handled = (!prologue?.active && (drive.interact() || life.interact())) || playerController.interactClimb() || (!life.dates.active && !life.delivery && life.work.active<0 && jobs?.start()) || parkour.interact();
         const shop = !handled && attractions?.closest();
         if (shop) visitShop(shop);
         else if (!handled) mission.interact();
-        if (hud.dialogActive) {
+        if (hud.dialogActive || life.actions.busy) {
           controls.clear();
           playerController.clear();
         }

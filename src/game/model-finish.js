@@ -1,5 +1,5 @@
+import {sheetGeometry,sheetMaterial,villains} from './sheet-models.js';
 import * as T from 'three';
-import {dressUniform, uniformKinds} from './hooded-rig.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 // Blend only neighbouring facets of the same joint. Preserve creases, seams and silhouettes.
@@ -29,11 +29,16 @@ function polish(geometry) {
 }
 
 // Bake trim into the existing skinned draw, once per source, before cloning pedestrians.
-export function finishCharacter(mesh,kind,outfit) {
+export function finishCharacter(mesh,kind) {
   const geometry=mesh.geometry;
-  if(!outfit)polish(geometry);
+  if(kind==='matos' || villains.includes(kind)){
+    geometry.copy(sheetGeometry(kind));
+    mesh.material=sheetMaterial();
+    return;
+  }
+  polish(geometry);
   const add=[];
-  const cream=0xffefcc, ink=0x211933, gold=0xffc43b, rose=0xd83447;
+  const cream=0xffefcc, ink=0x211933, gold=0xffc43b;
   function shape(bone,geo,color,x,y,z,angle=0) {
     geo.rotateZ(angle).translate(x,y,z);
     add.push({bone,geo,tint:new T.Color(color)});
@@ -42,52 +47,37 @@ export function finishCharacter(mesh,kind,outfit) {
     shape(bone,new T.BoxGeometry(w,h,d),color,x,y,z,angle);
   }
   function gem(bone,color,x,y,z,w,h,d){
-    shape(bone,new T.SphereGeometry(1,outfit?20:8,outfit?12:5).scale(w,h,d),color,x,y,z);
+    shape(bone,new T.SphereGeometry(1,8,5).scale(w,h,d),color,x,y,z);
   }
   function band(bone,color,x,y,z,w,h,d,angle=0) {
-    shape(bone,new T.CylinderGeometry(1,1,h,outfit?32:12).scale(w,1,d),color,x,y,z,angle);
+    shape(bone,new T.CylinderGeometry(1,1,h,12).scale(w,1,d),color,x,y,z,angle);
   }
-  const hero=kind==='chico', boss=kind==='levi';
+  const hero=kind==='chico';
   const civil=['menino','menina','adulto','adulta','idoso','idosa'].includes(kind);
-  if(outfit)outfit({band,plaque,gem,shape});
-  else if(uniformKinds.includes(kind))dressUniform(kind,{band,plaque,gem,shape});
-  else if(hero||boss){
+  if(hero){
     for(const s of [-1,1]){
       const leg=s>0?8:10,arm=s>0?4:6;
-      const x=s*(hero?.15:.133);
-      const trim=hero?0x84749c:0x624543;
+      const x=s*.15;
+      const trim=0x84749c;
       band(leg,ink,x,.017,.03,.108,.032,.121);
       band(leg,trim,x,.034,.03,.108,.009,.12);
-      for(let k=0;k<3;k++)plaque(leg,hero?0xbaafc5:0x786865,x,.068+k*.012,.131-k*.012,.077,.007,.009,s*.045);
-      band(arm,hero?cream:0x6f1f36,s*.202,hero?.368:.395,0,.054,.032,.052,s*.36);
-      band(arm,hero?0x72608d:gold,s*.207,hero?.358:.389,.001,.055,.009,.054,s*.36);
-      if(hero){
-        gem(s>0?11:12,0xf5ad21,s*.196,.327,.043,.022,.03,.019);
-        plaque(1,0x53415b,s*.062,.397,.082,.04,.036,.012);
-        plaque(1,gold,s*.062,.399,.09,.029,.019,.007);
-        plaque(1,ink,s*.062,.399,.095,.016,.008,.003);
-        // Glints stay on the glasses when the head tilts.
-        plaque(2,0xfffbf4,s*.112+.023,.805,.177,.009,.048,.003,-.48);
-      }else{
-        gem(1,gold,s*.071,.421,.108,.009,.009,.005);
-        gem(2,gold,s*.157,.737,.038,.012,.016,.009);
-        plaque(2,0xffebd1,s*.066+.018,.814,.162,.005,.023,.002,-.52);
-      }
+      for(let k=0;k<3;k++)plaque(leg,0xbaafc5,x,.068+k*.012,.131-k*.012,.077,.007,.009,s*.045);
+      band(arm,cream,s*.202,.368,0,.054,.032,.052,s*.36);
+      band(arm,0x72608d,s*.207,.358,.001,.055,.009,.054,s*.36);
+      gem(s>0?11:12,0xf5ad21,s*.196,.327,.043,.022,.03,.019);
+      plaque(1,0x53415b,s*.062,.397,.082,.04,.036,.012);
+      plaque(1,gold,s*.062,.399,.09,.029,.019,.007);
+      plaque(1,ink,s*.062,.399,.095,.016,.008,.003);
+      // Glints stay on the glasses when the head tilts.
+      plaque(2,0xfffbf4,s*.112+.023,.805,.177,.009,.048,.003,-.48);
     }
-    if(hero){
-      gem(1,0xff4343,0,.551,.119,.022,.025,.018);
-      for(const y of [.438,.472,.5])gem(1,ink,0,y,.082,.007,.007,.005);
-      shape(1,new RoundedBoxGeometry(.184,.136,.054,2,.019),0x453560,0,.446,-.16);
-      plaque(1,0xb79270,0,.481,-.188,.156,.009,.004);
-      plaque(1,gold,.057,.467,-.192,.009,.028,.006);
-      gem(1,0xffcd38,-.025,.435,-.19,.033,.032,.005);
-      for(const s of [-1,1])plaque(1,ink,-.025+s*.013,.439,-.196,.022,.014,.003);
-    }else{
-      gem(1,gold,0,.503,.118,.031,.032,.01);
-      gem(1,0x9e163c,0,.503,.129,.018,.019,.006);
-      plaque(1,rose,.095,.528,.101,.055,.02,.01,.23);
-      for(const y of [.44,.477])gem(1,gold,0,y,.114,.008,.008,.004);
-    }
+    gem(1,0xff4343,0,.551,.119,.022,.025,.018);
+    for(const y of [.438,.472,.5])gem(1,ink,0,y,.082,.007,.007,.005);
+    shape(1,new RoundedBoxGeometry(.184,.136,.054,2,.019),0x453560,0,.446,-.16);
+    plaque(1,0xb79270,0,.481,-.188,.156,.009,.004);
+    plaque(1,gold,.057,.467,-.192,.009,.028,.006);
+    gem(1,0xffcd38,-.025,.435,-.19,.033,.032,.005);
+    for(const s of [-1,1])plaque(1,ink,-.025+s*.013,.439,-.196,.022,.014,.003);
   } else if(civil){
     if(kind!=='menino'){
       for(const s of [-1,1]){

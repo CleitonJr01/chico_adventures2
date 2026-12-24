@@ -1,4 +1,6 @@
 import * as T from 'three';
+import {streetVehicles} from './street-vehicles';
+import {createVehicleWorkshop} from './vehicle-models';
 import {createCastRig} from './rig';
 import {createCarEntry,pullDuration} from './car-entry';
 import {inRiver} from './river';
@@ -54,10 +56,28 @@ export function createStreetDrive({scene,cast,city,player:p,physics,controls,fx,
   const entry=createCarEntry(driver,physics,fx,audio);
   const stance=new T.Vector3(),out=new T.Vector3();
   let car,phase='',age=0,speed=0,turn=0,side=-1,blast=0,lock=0,probe,hasDriver=false;
+  // The cab is a parked city car, even before Chico accepts a fare.
+  const spec=streetVehicles.find(v=>v.model==='taxi');
+  const taxi={spec,group:createVehicleWorkshop().create(spec),hitbox:physics.solidBox(spec.size),
+    claimed:true,enabled:false,speed:0,integrity:100,parkTime:0};
+  const depot=()=> {
+    taxi.group.position.fromArray(life.work.routes[3][0][1]);
+    taxi.group.rotation.y=0;
+    taxi.group.visible=true;
+    taxi.wreck=false;
+    taxi.integrity=100;
+    taxi.hitbox.set(taxi.group.position);
+    parked.add(taxi);
+  };
+  scene.add(taxi.group);
+  city.vehicles.push(taxi);
+  depot();
+  life.work.assignTaxi(taxi);
   function nearby(){
-    if(life.venues.current||life.work.active>=0||p.st!=='free'||!p.grounded||p.pos.y>.58||p.swimming)return;
+    if(life.venues.current||(life.work.active>=0&&life.work.active!==3)||life.delivery||life.dates.active||p.st!=='free'||!p.grounded||p.pos.y>.58||p.swimming)return;
     let best,score=Infinity;
     for(const v of city.vehicles){
+      if(life.work.active===3 && v!==taxi)continue;
       if(!v.group.visible||v.spec.model==='bus'||v.wreck||(!v.enabled&&!parked.has(v)))continue;
       local.subVectors(p.pos,v.group.position).applyAxisAngle(up,-v.group.rotation.y);
       const d=Math.hypot(Math.max(0,Math.abs(local.x)-v.spec.size[0]/2),Math.max(0,Math.abs(local.z)-v.spec.size[2]/2));
@@ -84,10 +104,10 @@ export function createStreetDrive({scene,cast,city,player:p,physics,controls,fx,
     }
     return false;
   }
-  function door(){
+  function door(rear=false){
     const [w,h,d]=car.spec.size;
     const top=h*(car.spec.model==='taxi'?.77:.92);
-    const front=car.spec.model==='pickup'?.73:.58;
+    const front=rear?-.26:car.spec.model==='pickup'?.73:.58;
     hinge.position.set(side*w*.477,0,front);
     hinge.rotation.y=0;
     hinge.scale.y=top/1.34;
@@ -123,6 +143,8 @@ export function createStreetDrive({scene,cast,city,player:p,physics,controls,fx,
   function interact(){
     if(car){
       if(phase!=='drive')return true;
+      if(car===taxi && life.work.taxiStop(speed))return true;
+      if(hinge.parent)shut();
       if(Math.abs(speed)>3){hud.message('Freie para sair');return true;}
       if(!exitPoint(car)){hud.message('Portas bloqueadas');return true;}
       phase='exit';age=speed=0;door();audio.play('nav');return true;
@@ -147,11 +169,12 @@ export function createStreetDrive({scene,cast,city,player:p,physics,controls,fx,
   }
   function release(wreck){
     const v=car;
+    if(v===taxi && wreck && life.work.active===3)life.work.cancel();
     v.wreck=wreck;v.parkTime=0;
     v.hitbox.set(v.group.position,v.group.rotation.y,!wreck);
     parked.add(v);
     shut();
-    p.driving=false;p.carSize=null;p.m.g.visible=true;
+    p.workTaxi=false;p.driving=false;p.carSize=null;p.m.g.visible=true;
     p.pos.copy(stepOut);p.previous.copy(p.pos);p.vel.setScalar(0);p.inv=.65;
     p.grounded=false;p.st='free';p.jumps=1;
     car=null;phase='';speed=turn=0;
@@ -169,6 +192,10 @@ export function createStreetDrive({scene,cast,city,player:p,physics,controls,fx,
     for(const v of parked){
       v.parkTime+=dt;
       if(v.wreck&&v.parkTime>1.1)v.group.visible=false;
+      if(v===taxi){
+        if(v.wreck && v.parkTime>15 && !car)depot();
+        continue;
+      }
       if(v.wreck?v.parkTime>15:v.group.position.distanceToSquared(p.pos)>80**2){
         v.hitbox.set(v.group.position,0,false);
         v.wreck=v.claimed=false;v.integrity=100;parked.delete(v);
@@ -210,18 +237,33 @@ export function createStreetDrive({scene,cast,city,player:p,physics,controls,fx,
       else p.pos.lerpVectors(g.position,stepOut,smoothstep(t,.08,.8));
       if(t===1){
         shut();
-        if(enter){phase='drive';age=0;p.yaw=yaw;audio.play('checkpoint');}
+        if(enter){phase='drive';age=0;if(car===taxi){p.workTaxi=true;life.work.boarded();}p.yaw=yaw;audio.play('checkpoint');}
         else release(false);
       }
       return;
     }
+    const boarding=life.work.passengerDoor;
+    if(boarding){
+      if(!hinge.parent){side=boarding.side;door(true);audio.play('nav');}
+      hinge.rotation.y=-side*1.16*smoothstep(boarding.t,0,.3)*smoothstep(boarding.duration-boarding.t,0,.3);
+      speed=turn=0;p.vel.setScalar(0);return;
+    }
+    if(hinge.parent)shut();
     const [x,z]=controls.movement();
     const move=integrateDrive(speed,turn,z,x,controls.held('jump'),dt);
     speed=move.speed;turn=move.turn;
     const heading=yaw+move.rotation;
     const travel=speed*dt;
     next.set(Math.sin(heading)*travel,0,Math.cos(heading)*travel).add(g.position);
-    const obstacle=probe(next,heading);
+    let obstacle=probe(next,heading);
+    // A turning traffic vehicle can overlap an already stopped bumper. Permit
+    // separation at low speed, while still checking every other collider.
+    if(obstacle!==undefined && Math.abs(speed)<4 && probe(g.position,yaw)===obstacle){
+      const other=city.vehicles.find(v=>v.enabled && v.hitbox.handle===obstacle);
+      if(other && next.distanceToSquared(other.group.position)>g.position.distanceToSquared(other.group.position)){
+        obstacle=probe(next,heading,obstacle);
+      }
+    }
     const wet=inRiver(next.x,next.z);
     const {minX,maxX,minZ,maxZ}=life.plan.bounds;
     const boundary=next.x<minX+2||next.x>maxX-2||next.z<minZ+2||next.z>maxZ-2;
@@ -266,6 +308,7 @@ export function createStreetDrive({scene,cast,city,player:p,physics,controls,fx,
     const key=controls.code('interact');
     if(!car){
       const v=nearby();
+      if(v===taxi){hud.interact('táxi',key,'Entrar no');return;}
       if(v)hud.interact('carro',key,parked.has(v)?'Entrar no':'Tomar o');
       return;
     }
@@ -275,14 +318,18 @@ export function createStreetDrive({scene,cast,city,player:p,physics,controls,fx,
       const entering=phase==='enter';
       entry.pose(m,entering?age:.76-age,side,entering&&hasDriver);
     }
+    if(car===taxi && life.work.active===3 && phase==='drive'){
+      life.work.drawFare(speed,car.integrity);
+      return;
+    }
     hud.interact(phase==='drive'?'carro':null,key,'Sair do');
     hud.objective({chapter:'Itabuna • Volante',title:Math.round(Math.abs(speed)*3.6)+' km/h · Carro '+Math.ceil(car.integrity)+'%',
       hint:phase==='drive'?`${keyName('fwd')}/${keyName('back')} acelerar e ré • ${keyName('left')}/${keyName('right')} virar • ${keyName('jump')} frear`:phase==='enter'?'Entrando no carro…':'Saindo do carro…',seconds:null,count:null,progress:null});
   }
   function reset(){
     if(car)release(false);
-    for(const v of parked){v.claimed=v.wreck=false;v.integrity=100;v.hitbox.set(v.group.position,0,false);}
-    parked.clear();hits.clear();entry.stop();fire.visible=false;blast=0;
+    for(const v of parked){if(v===taxi)continue;v.claimed=v.wreck=false;v.integrity=100;v.hitbox.set(v.group.position,0,false);}
+    parked.clear();depot();hits.clear();entry.stop();fire.visible=false;blast=0;
   }
   function damage(amount){
     if(!car || phase!=='drive' || lock>0)return;

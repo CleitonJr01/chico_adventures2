@@ -1,5 +1,5 @@
 export const homes = [
-  ['Sofá da Lia',0], ['Kitnet',45], ['Apartamento',120],
+  ['Casa de Matos',0], ['Kitnet',45], ['Apartamento',120],
   ['Estúdio profissional',225], ['Cobertura',360], ['Mansão',620],
 ];
 export const furniture = [
@@ -17,16 +17,22 @@ export const careers = [
   ['Recompensas','Dora Lastro','Rastreador',0x5677a3],
   ['Clandestino','Nox Faísca','Maleta',0x734c92],
   ['Pescaria','Zé da Ponte','Vara de pesca',0x72d6d8],
-  ['Criador','Lia Válvula','Microfone',0xf54e75],
+  ['Criador','Matos','Microfone',0xf54e75],
 ];
 export const levelFor = wins => Math.min(5,1+Math.floor(wins/2));
 const profileKey = 'chico.itabuna.vida.v1';
 export function createProfile(wallet,storage) {
   const data={home:0,items:[],jobs:{},fans:0,posts:[],friends:{},visits:[],saved:0,paint:0,
-    news:['A Rádio Cacau voltou ao ar. Há vagas na Rua da Rádio.'],messages:['Lia • Seu sofá está pronto. Me encontra no Centro!']};
+    news:['A Rádio Cacau voltou ao ar. Há vagas na Rua da Rádio.'],messages:['Matos • Chico, pode ficar lá em casa. Me encontra no Centro!']};
   try {
     const saved=JSON.parse(storage.getItem(profileKey));
     if(saved && Array.isArray(saved.items) && saved.jobs && homes[saved.home]) Object.assign(data,saved);
+    // Locations used to be saved by their display names.
+    const rename=text=>text.replaceAll('Sofá da Lia',homes[0][0]).replaceAll('Oficina de Lia','Oficina de Matos')
+      .replaceAll('Lia Válvula','Matos').replace(/^Lia •/,'Matos •');
+    data.visits=[...new Set(data.visits.map(rename))];
+    data.messages=data.messages.map(rename);
+    data.news=data.news.map(rename);
   } catch { /* session only */ }
   function save() {
     try {storage.setItem(profileKey,JSON.stringify(data));} catch {return false;}

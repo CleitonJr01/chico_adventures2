@@ -513,32 +513,6 @@ button:hover {
   text-align: center;
   color: var(--cream);
 }
-#loading {
-  background: radial-gradient(ellipse at center, #203248, #080e18 75%);
-}
-.loading-inner {
-  width: min(28rem, 86vw);
-  padding: 1rem;
-}
-.loading-inner .title-art {
-  margin-bottom: 1.45rem;
-}
-#lbar {
-  background: var(--arcade-ink);
-  border: 2px solid var(--arcade-blue);
-  box-shadow: 3px 3px #080612;
-  height: 0.8rem;
-}
-#lfill {
-  background: repeating-linear-gradient(90deg, var(--arcade-blue) 0 8px, #439bbb 8px 10px);
-  height: 100%;
-  transition: width 0.2s;
-}
-#lstep {
-  color: var(--muted);
-  font: 0.8rem var(--mono);
-  margin-top: 0.85rem;
-}
 #results {
   align-items: safe center;
   justify-content: center;

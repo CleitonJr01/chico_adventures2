@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d';
-import { Vector3 } from 'three';
+import { Vector3, type Object3D } from 'three';
 import { FIXED_STEP } from '../engine/frame-loop';
 import type { ArenaLayout, JumpPad, Platform } from './arena-layout';
 import { movement } from './movement';
@@ -7,6 +7,11 @@ import { movement } from './movement';
 const TERRAIN = 0x0001;
 const CHARACTER = 0x0002;
 const TRIGGER = 0x0004;
+// Only movement uses these layers. A passer-by must never intercept a camera,
+// vehicle or sight ray, or count as a parkour wall.
+const PLAYER = 0x0008, PERSON = 0x0010;
+const playerQuery = (CHARACTER << 16) | TERRAIN | PERSON;
+const enemyQuery = (CHARACTER << 16) | TERRAIN | PLAYER;
 const terrainGroups = (TERRAIN << 16) | CHARACTER;
 const characterGroups = (CHARACTER << 16) | TERRAIN;
 const triggerGroups = (TRIGGER << 16) | CHARACTER;
@@ -118,14 +123,60 @@ export function createPhysics(layout: ArenaLayout) {
   function chassis(width: number, height: number, length: number, ownHandle?: number) {
     const own = ownHandle === undefined ? undefined : world.getCollider(ownHandle);
     const hull = new RAPIER.Cuboid(width/2, (height-.23)/2, length/2);
-    return (at: Vector3, yaw: number) => {
+    return (at: Vector3, yaw: number, separatingFrom?: number) => {
       origin.copy(at).y += (height+.23)/2;
       const rotation={x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)};
-      return world.intersectionWithShape(origin, rotation, hull, solidOnly, characterGroups, own)?.handle;
+      return world.intersectionWithShape(origin, rotation, hull, solidOnly, characterGroups, own,
+        undefined, separatingFrom === undefined ? undefined : collider => collider.handle !== separatingFrom)?.handle;
     };
   }
 
-  function register(body: ActorBody, height: number) {
+  let hero: ActorBody | undefined;
+  const crowd: RAPIER.Collider[] = [];
+  const feet=new Vector3();
+  interface Walker {
+    hp: number;
+    rig: { g: { visible: boolean; position: Vector3; scale: Vector3 } };
+  }
+  // Reuse capsules only for nearby, living pedestrians. Actors use a separate
+  // query mask from the terrain probes used by weapons and vehicle impacts.
+  function syncPeople(enemies: (ActorBody & {active:boolean;hp:number;entryTime:number})[], walkers: Walker[], onFoot: boolean, residents: Object3D[] = []) {
+    if (!hero) return;
+    const actor = characters.get(hero)!;
+    actor.collider.setCollisionGroups(onFoot ? (PLAYER << 16) | CHARACTER : characterGroups);
+    actor.collider.setTranslation(origin.copy(hero.pos).setY(hero.pos.y+actor.halfHeight+SKIN));
+    for (const enemy of enemies) {
+      const e=characters.get(enemy);
+      if(!e)continue;
+      const live=enemy.active && enemy.hp>0 && !(enemy.entryTime>0);
+      e.collider.setCollisionGroups(live ? (PERSON << 16) | CHARACTER : characterGroups);
+      if(live)e.collider.setTranslation(origin.copy(enemy.pos).setY(enemy.pos.y+e.halfHeight+SKIN));
+    }
+    let used=0;
+    function capsule(position: Vector3, scale: Vector3){
+      const radius=Math.min(.39,scale.x*.18),half=scale.y*.48;
+      const collider=crowd[used++] ?? world.createCollider(RAPIER.ColliderDesc.capsule(half-radius,radius)
+        .setCollisionGroups((PERSON << 16) | CHARACTER));
+      if(used>crowd.length)crowd.push(collider);
+      collider.setEnabled(true);
+      if(Math.abs(collider.radius()-radius)>.001)collider.setRadius(radius);
+      if(Math.abs(collider.halfHeight()-half+radius)>.001)collider.setHalfHeight(half-radius);
+      collider.setTranslation(origin.copy(position).setY(position.y+half));
+    }
+    for(const walker of walkers){
+      const {position,visible,scale}=walker.rig.g;
+      if(visible && walker.hp>0 && position.distanceToSquared(hero.pos)<9**2)capsule(position,scale);
+    }
+    for(const person of residents){
+      if(!person.visible || !person.parent?.visible || person.userData.carried)continue;
+      person.getWorldPosition(feet);
+      if(feet.distanceToSquared(hero.pos)<9**2)capsule(feet,person.scale);
+    }
+    for(;used<crowd.length;used++)crowd[used].setEnabled(false);
+  }
+
+  function register(body: ActorBody, height: number, isPlayer=false) {
+    if(isPlayer)hero=body;
     const halfHeight = height / 2;
     const collider = world.createCollider(
       RAPIER.ColliderDesc.capsule(halfHeight - body.r, body.r)
@@ -167,7 +218,7 @@ export function createPhysics(layout: ArenaLayout) {
       collider,
       delta,
       RAPIER.QueryFilterFlags.EXCLUDE_SENSORS,
-      characterGroups,
+      body===hero ? playerQuery : enemyQuery,
     );
     const actual = controller.computedMovement();
     body.pos.x += actual.x;
@@ -280,7 +331,7 @@ export function createPhysics(layout: ArenaLayout) {
     if (delta.lengthSq() < 1e-10) return true;
     origin.copy(from).y += character.halfHeight + SKIN;
     const hit = world.castShape(origin, UPRIGHT, delta, character.collider.shape, 0, 1,
-      false, solidOnly, characterGroups);
+      false, solidOnly, body===hero ? playerQuery : enemyQuery);
     // A time of one means the shape touches only at the requested endpoint.
     return !hit || hit.time_of_impact >= .9999;
   }
@@ -296,6 +347,7 @@ export function createPhysics(layout: ArenaLayout) {
 
   return {
     register, streetProps, chassis, hitProp,
+    syncPeople,
     solidBox,
     move,
     cameraFraction,

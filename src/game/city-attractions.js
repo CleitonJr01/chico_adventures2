@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { cityLobsters, localParks, localShops, parkBlocks, parkBenches, parkTrees, plannedShopBlocks, shopBlocks } from './city-places';
+import { makeMeal } from './interior-furniture';
 import { animRig, createCastRig } from './rig';
 import { restoreDash } from './dash';
 import { addCitySign } from './city-sign';
@@ -44,6 +45,7 @@ export function createCityAttractions({ scene, cast, player, audio, hud, cityPla
   const groups = new Map();
   const dummy = new THREE.Object3D();
   const actors = [];
+  const orders=new Map();
   function prop(color, x, y, z, w, h, d, geometry = boxModel, rotation = 0) {
     const key = color + '/' + geometry.id;
     if (!groups.has(key)) groups.set(key, { color, geometry, matrices: [] });
@@ -60,6 +62,19 @@ export function createCityAttractions({ scene, cast, player, audio, hud, cityPla
 
   for (const shop of shops) {
     const {x,z,color,accent} = shop;
+    const drink=shop.id==='pique';
+    const meal=makeMeal(drink?'shake':'sandwich');
+    const plate={x:x+1.036,y:drink?1.182:1.153,z:z+.22,yaw:Math.PI/2};
+    meal.position.copy(plate);
+    meal.rotation.y=-Math.PI/2;
+    scene.add(meal);
+    orders.set(shop,{plate,meal,floor:0});
+    prop(0x56353a,x+1.21,1.008,z+.09,.781,.066,3.68);
+    prop(0xffefd6,plate.x,1.053,plate.z,.232,.023,.232,round);
+    for(const i of [-1,0,1]){
+      prop(0xce8644,x+.862,.493,z+.09+i*1.14,.068,.73,1.04);
+      prop(0xffcd74,x+.815,.735,z+.09+i*1.14,.036,.046,.34);
+    }
     if (cityPlan) {
       prop(0xc6b6a2, x - 3.82, .044, z, 1.76, .09, 2.78);
       prop(0xb8a58f, x - 3.17, .052, z, .96, .105, 1.90);
@@ -224,7 +239,7 @@ export function createCityAttractions({ scene, cast, player, audio, hud, cityPla
         if (rig.g.position.distanceToSquared(player.pos) < 42 ** 2)
           animRig(rig,{mode:'free',spd:0,air:false,vy:0},dt);
     },
-    offer(shop) {
+    offer(shop,serve) {
       return {
         label: `Comprar · ${shop.cost} fichas`,
         select() {
@@ -237,6 +252,7 @@ export function createCityAttractions({ scene, cast, player, audio, hud, cityPla
             restoreDash(player.dash);
           }
           transact(-shop.cost,shop.item);
+          serve?.(orders.get(shop));
           audio.play('checkpoint');
           hud.message(shop.item.toUpperCase()+' · COMPRADO');
         },

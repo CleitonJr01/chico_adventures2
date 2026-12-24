@@ -476,7 +476,7 @@ test('distrito define nove pontos únicos, plataformas sólidas e quatro inimigo
   assert.ok(
     district.platforms.some((p) => p.x === checkpoints.roof[0] && p.h === checkpoints.roof[1] && p.base > 0),
   );
-  assert.equal(Object.keys(archetypes).filter((kind) => kind !== 'levi').length, 13);
+  assert.equal(Object.keys(archetypes).filter((kind) => !['levi','besouro'].includes(kind)).length, 13);
   assert.ok(archetypes.pursuer.speed > archetypes.guard.speed);
   assert.ok(archetypes.gunner.range > archetypes.pursuer.range);
 });

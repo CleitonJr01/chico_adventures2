@@ -343,3 +343,8 @@ body:has(#npc-dialog:not([hidden])) :is(#scan, #game-fade[data-fading]) { z-inde
 #wanted i{display:block;background:currentColor;height:3px}
 #wanted.searching, #wanted.searching b{color:#84f7ea}
 @media(max-height:460px){#wanted{top:calc(var(--radar-edge) + var(--radar-size) + 44px)}}
+#chico-phone .life-app button {border-left-color:var(--app-color)}
+#chico-phone .life-app button:disabled {opacity:.58}
+#chico-phone .life-app h3 {color:var(--app-color)}
+#chico-phone .life-app button:focus-visible {outline:2px solid var(--app-color);outline-offset:-2px}
+.life-app img,.life-app canvas {border-radius:.55rem}

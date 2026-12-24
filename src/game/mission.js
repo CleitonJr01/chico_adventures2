@@ -1,6 +1,6 @@
 import { Mesh, MeshBasicMaterial, OctahedronGeometry, RingGeometry, Vector3, DoubleSide } from 'three';
 import { animRig, createCastRig } from './rig';
-import liaPortrait from '../assets/menu/retrato-lia.webp';
+import matosPortrait from '../assets/menu/retrato-matos.webp';
 import { cityGuide } from './planned-city';
 import { readCityCheckpoint, saveCityCheckpoint, readRecords, earnedAbilities } from './progress';
 
@@ -17,13 +17,13 @@ export function createMission({layout,cast,controls,scene,camera,hud,audio,playe
       depthWrite: false,
     }),
   );
-  const npc = createCastRig(cast, 'lia', 1.68, scene);
+  const npc = createCastRig(cast, 'matos', 1.72, scene);
   npc.g.position.fromArray(cityGuide);
   npc.g.rotation.y = .36;
   scene.add(marker, beacon);
   marker.visible = beacon.visible = false;
   let cityPoint = layout.playerSpawn;
-  let talked = false;
+  let talked = false, nearby=false, greeting=0;
   const near = () => Math.hypot(player.pos.x-cityGuide[0],player.pos.z-cityGuide[2]) < 2.4 &&
     Math.abs(player.pos.y-cityGuide[1]) < 1.5;
 
@@ -54,7 +54,8 @@ export function createMission({layout,cast,controls,scene,camera,hud,audio,playe
     },
     reset(mode) {
       cityPoint = mode === 'continue-city' ? readCityCheckpoint() ?? layout.playerSpawn : layout.playerSpawn;
-      talked = false;
+      talked = nearby = false;
+      greeting=0;
       style.reset();
       player.extraDash = Number(readRecords().extraDash);
       player.perks = earnedAbilities();
@@ -66,9 +67,9 @@ export function createMission({layout,cast,controls,scene,camera,hud,audio,playe
       if (!near()) return;
       audio.play('nav');
       hud.dialog([
-        {speaker:'Lia Válvula', role:'Patrulha do bairro', portrait:liaPortrait,
+        {speaker:'Matos', role:'Amigo do Chico', portrait:matosPortrait,
           text:talked ? 'Procure as escadas de metal nas fachadas. Os cabos dourados ligam as coberturas.'
-            : 'Quer ganhar umas fichas? O balcão de cartas fica aqui do lado. Atravesse a Avenida do Cacau para pegar as pizzas.'},
+            : 'Chico, lá em casa tem lugar pra você. Quer ganhar umas fichas? O balcão de cartas fica aqui do lado. Atravesse a Avenida do Cacau para pegar as pizzas.'},
         {speaker:'ChicoNerd', expression:'pensativo', text:'Se eu for pelos telhados, nem pego trânsito!'},
       ]);
       talked = true;
@@ -81,11 +82,13 @@ export function createMission({layout,cast,controls,scene,camera,hud,audio,playe
       if (player.grounded && player.st === 'free') cityPoint = player.pos.toArray();
     },
     draw(now, playing, dt) {
-      if (near()) npc.g.rotation.y = Math.atan2(player.pos.x-cityGuide[0],player.pos.z-cityGuide[2]);
-      animRig(npc, {spd:0, mode:'free', air:false, vy:0, tw:1}, dt);
-      npc.sL.rotation.z += Math.sin(now*.002)*dt*.64;
-      npc.head.rotation.z += Math.sin(now*.0016+1)*dt*.42;
-      hud.interact(playing && near() ? 'Lia Válvula' : null, controls.code('interact'));
+      const close=playing && near();
+      if(close && !nearby)greeting=1.2;
+      nearby=close;
+      greeting=Math.max(0,greeting-dt);
+      if(close)npc.g.rotation.y=Math.atan2(player.pos.x-cityGuide[0],player.pos.z-cityGuide[2]);
+      animRig(npc,{spd:0,mode:'free',air:false,vy:0,tw:1,greeting:close && greeting>0},dt);
+      hud.interact(close?'Matos':null,controls.code('interact'));
       this.guideTo(null);
     },
   };
